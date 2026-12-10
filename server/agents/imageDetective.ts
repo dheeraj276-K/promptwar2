@@ -1,7 +1,13 @@
 import crypto from 'node:crypto';
+import type { GoogleGenAI } from '@google/genai';
 import { Type } from '@google/genai';
 import type { AiImageMetadata } from '../../src/types/domain';
-import { getGeminiClient, getGeminiModel, withExponentialBackoff } from '../geminiClient';
+import {
+  getGeminiClient,
+  getGeminiModel,
+  safeParseAgentJson,
+  withExponentialBackoff,
+} from '../geminiClient';
 import { detectImageMimeFromMagicBytes } from '../security';
 
 // In-memory SHA-256 deduplication cache & in-flight map to prevent duplicate Gemini API calls
@@ -20,6 +26,7 @@ export function computeImageSha256(base64Data: string): string {
 export async function runImageDetectiveAgent(params: {
   imageBase64: string;
   declaredMimeType: string;
+  aiClient?: Pick<GoogleGenAI, 'models'>;
 }): Promise<{ metadata: AiImageMetadata; imageHash: string; cacheHit: boolean }> {
   const cleanBase64 = params.imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
   const buf = Buffer.from(cleanBase64, 'base64');
@@ -48,7 +55,7 @@ export async function runImageDetectiveAgent(params: {
   }
 
   const job = (async () => {
-    const ai = getGeminiClient();
+    const ai = params.aiClient ?? getGeminiClient();
     const model = getGeminiModel();
 
     const response = await withExponentialBackoff(() =>
@@ -155,7 +162,7 @@ export async function runImageDetectiveAgent(params: {
       throw new Error('Image Detective Agent returned an empty response.');
     }
 
-    const parsed = JSON.parse(rawText) as AiImageMetadata;
+    const parsed = safeParseAgentJson<AiImageMetadata>(rawText, 'Image Detective Agent');
     const normalized: AiImageMetadata = {
       category: String(parsed.category || 'Other').slice(0, 60),
       objectType: String(parsed.objectType || 'Item').slice(0, 80),

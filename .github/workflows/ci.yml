@@ -37,8 +37,8 @@ jobs:
       - name: Verify code formatting
         run: npm run format:check
 
-      - name: Run unit, API security & Firestore rules tests
-        run: npm test
+      - name: Run unit, API security & Firestore rules tests with coverage
+        run: npm run test:coverage
 
       - name: Build production client bundle
         run: npm run build

@@ -402,6 +402,7 @@ export function MapExplorer({
           >
             <button
               type="button"
+              aria-pressed={viewMode === 'map'}
               onClick={() => setViewMode('map')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'map'
@@ -414,6 +415,7 @@ export function MapExplorer({
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'list'

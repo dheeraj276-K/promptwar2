@@ -56,3 +56,25 @@ export async function withExponentialBackoff<T>(
   }
   throw lastError;
 }
+
+export function safeParseAgentJson<T>(rawText: string, agentName: string): T {
+  const trimmed = rawText.trim();
+  const unwrapped = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(unwrapped) as T;
+  } catch (err) {
+    throw new Error(`${agentName} returned malformed JSON response.`, { cause: err });
+  }
+}
+
+export function mapGeminiErrorStatus(err: unknown): number {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('GEMINI_API_KEY_MISSING')) return 503;
+  if (msg.includes('Invalid image') || msg.includes('Image size')) return 400;
+  if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) return 429;
+  if (msg.includes('503') || msg.includes('UNAVAILABLE')) return 503;
+  return 502;
+}

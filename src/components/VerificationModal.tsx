@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, Lock, ShieldCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -8,6 +8,7 @@ import {
   ReportPrivateDetails,
   VerificationRequest,
 } from '../types/domain';
+import { fetchReportPrivateDetails } from '../services/firestoreService';
 import {
   buildVerificationQuestions,
   evaluateVerificationAnswers,
@@ -70,14 +71,46 @@ export function VerificationModal({
   const [error, setError] = useState<string | null>(null);
 
   const currentUid = user?.uid || 'demo-student-01';
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const [liveFoundPrivate, setLiveFoundPrivate] = useState<ReportPrivateDetails | null>(null);
+
+  const effectiveFoundPrivate = foundPrivate ?? liveFoundPrivate;
 
   useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus?.();
+    };
   }, [onClose]);
+
+  useEffect(() => {
+    if (
+      foundPrivate ||
+      !user ||
+      !foundReport ||
+      foundReport.isDemo ||
+      (!isAdmin && foundReport.reporterId !== currentUid)
+    ) {
+      return;
+    }
+    let active = true;
+    fetchReportPrivateDetails(foundReport.type, foundReport.id)
+      .then((details) => {
+        if (active) setLiveFoundPrivate(details);
+      })
+      .catch(() => {
+        if (active) setLiveFoundPrivate(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [foundPrivate, user, foundReport, isAdmin, currentUid]);
 
   const handleSubmitAnswers = async (e: FormEvent) => {
     e.preventDefault();
@@ -91,7 +124,7 @@ export function VerificationModal({
     try {
       const secretContext = {
         hiddenCharacteristics:
-          foundPrivate?.hiddenCharacteristics ||
+          effectiveFoundPrivate?.hiddenCharacteristics ||
           foundReport?.description ||
           'Unique campus item characteristics',
         brandOrModel: foundReport?.brandOrModel || foundReport?.aiMetadata?.brandOrModel,
@@ -125,6 +158,11 @@ export function VerificationModal({
           deterministicScore = data.deterministicScore;
           recommendation = data.recommendation;
           aiAssessment = data.aiAssessment;
+        } else if (res.status === 401 || res.status === 403) {
+          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(
+            errPayload.error || 'Authentication expired. Please sign in again to submit.'
+          );
         }
       }
 
@@ -230,10 +268,11 @@ export function VerificationModal({
             </h3>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close verification dialog"
-            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -407,19 +446,21 @@ export function VerificationModal({
                   id={`verif-q-${idx}`}
                   rows={2}
                   value={answers[idx] || ''}
+                  aria-invalid={Boolean(error && (answers[idx] || '').trim().length < 3)}
+                  aria-describedby={error ? 'verif-form-error' : undefined}
                   onChange={(e) => {
                     const next = [...answers];
                     next[idx] = e.target.value;
                     setAnswers(next);
                   }}
                   placeholder="Enter specific details only the true owner would know..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
             ))}
 
             {error && (
-              <p className="text-xs text-red-700" role="alert">
+              <p id="verif-form-error" className="text-xs text-red-700" role="alert">
                 {error}
               </p>
             )}

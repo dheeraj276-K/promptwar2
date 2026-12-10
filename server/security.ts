@@ -36,6 +36,11 @@ function getFirebaseProjectId(): string {
 let cachedCerts: Record<string, string> = {};
 let certsExpiryMs = 0;
 
+export function resetTokenCertCache(): void {
+  cachedCerts = {};
+  certsExpiryMs = 0;
+}
+
 async function fetchGoogleSecureTokenCerts(): Promise<Record<string, string>> {
   const now = Date.now();
   if (now < certsExpiryMs && Object.keys(cachedCerts).length > 0) {
@@ -298,7 +303,7 @@ export function validateSemanticMatchBody(body: unknown): {
   if (!body || typeof body !== 'object') {
     return { valid: false, error: 'Request body must be a JSON object.' };
   }
-  const { lostReport, foundReport } = body as Record<string, unknown>;
+  const { lostReport, foundReport, weights } = body as Record<string, unknown>;
   if (
     !lostReport ||
     typeof lostReport !== 'object' ||
@@ -332,6 +337,25 @@ export function validateSemanticMatchBody(body: unknown): {
       return { valid: false, error: `${label}.category is invalid.` };
     }
   }
+  if (weights !== undefined) {
+    if (!weights || typeof weights !== 'object' || Array.isArray(weights)) {
+      return { valid: false, error: 'weights must be a plain object when provided.' };
+    }
+    const weightKeys = ['image', 'description', 'category', 'distinguishing', 'location', 'time'];
+    const wObj = weights as Record<string, unknown>;
+    for (const k of weightKeys) {
+      if (wObj[k] !== undefined) {
+        if (
+          typeof wObj[k] !== 'number' ||
+          !Number.isFinite(wObj[k]) ||
+          wObj[k] < 0 ||
+          wObj[k] > 1
+        ) {
+          return { valid: false, error: `weights.${k} must be a number between 0 and 1.` };
+        }
+      }
+    }
+  }
   return { valid: true };
 }
 
@@ -348,6 +372,9 @@ export function validateVerifyOwnershipBody(body: unknown): {
   }
   if (!Array.isArray(answers) || answers.length === 0 || answers.length > 8) {
     return { valid: false, error: 'answers must be an array of 1-8 strings.' };
+  }
+  if (questions.length !== answers.length) {
+    return { valid: false, error: 'answers must match the number of questions provided.' };
   }
   if (
     questions.some((q) => typeof q !== 'string' || q.trim().length === 0 || q.length > 400) ||
@@ -385,11 +412,4 @@ export function detectImageMimeFromMagicBytes(
     return 'image/webp';
   }
   return null;
-}
-
-export function sanitizeUploadId(id: string): string | null {
-  if (!/^[a-zA-Z0-9_-]{8,64}\.(jpg|png|webp)$/.test(id)) {
-    return null;
-  }
-  return id;
 }

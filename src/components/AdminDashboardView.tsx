@@ -148,22 +148,44 @@ export function AdminDashboardView({
           role="tablist"
           aria-label="Admin sections"
         >
-          {[
-            { id: 'analytics', label: 'Analytics' },
-            { id: 'verifications', label: `Verification Queue (${verifications.length})` },
-            {
-              id: 'moderation',
-              label: `Report Moderation (${lostReports.length + foundReports.length})`,
-            },
-            { id: 'audit', label: `Audit Logs (${auditLogs.length})` },
-          ].map((tab) => (
+          {(
+            [
+              { id: 'analytics', label: 'Analytics' },
+              { id: 'verifications', label: `Verification Queue (${verifications.length})` },
+              {
+                id: 'moderation',
+                label: `Report Moderation (${lostReports.length + foundReports.length})`,
+              },
+              { id: 'audit', label: `Audit Logs (${auditLogs.length})` },
+            ] as const
+          ).map((tab, idx, arr) => (
             <button
               key={tab.id}
+              id={`admin-tab-${tab.id}`}
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              aria-controls={`admin-panel-${tab.id}`}
+              tabIndex={activeTab === tab.id ? 0 : -1}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => {
+                let targetId: (typeof arr)[number]['id'] | null = null;
+                if (e.key === 'ArrowRight') {
+                  targetId = arr[(idx + 1) % arr.length].id;
+                } else if (e.key === 'ArrowLeft') {
+                  targetId = arr[(idx - 1 + arr.length) % arr.length].id;
+                } else if (e.key === 'Home') {
+                  targetId = arr[0].id;
+                } else if (e.key === 'End') {
+                  targetId = arr[arr.length - 1].id;
+                }
+                if (targetId) {
+                  e.preventDefault();
+                  setActiveTab(targetId);
+                  document.getElementById(`admin-tab-${targetId}`)?.focus();
+                }
+              }}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-blue-600 ${
                 activeTab === tab.id
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -176,7 +198,12 @@ export function AdminDashboardView({
       </div>
 
       {activeTab === 'analytics' && (
-        <div className="space-y-6">
+        <div
+          id="admin-panel-analytics"
+          role="tabpanel"
+          aria-labelledby="admin-tab-analytics"
+          className="space-y-6"
+        >
           {/* Analytics KPI Grid */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             {[
@@ -290,7 +317,12 @@ export function AdminDashboardView({
       )}
 
       {activeTab === 'verifications' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div
+          id="admin-panel-verifications"
+          role="tabpanel"
+          aria-labelledby="admin-tab-verifications"
+          className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <h3 className="text-sm font-semibold text-slate-900">
               Ownership Verification &amp; Handover Queue
@@ -351,7 +383,12 @@ export function AdminDashboardView({
       )}
 
       {activeTab === 'moderation' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div
+          id="admin-panel-moderation"
+          role="tabpanel"
+          aria-labelledby="admin-tab-moderation"
+          className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+        >
           <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-slate-900">Campus Report Moderation</h3>
             <div>
@@ -461,7 +498,12 @@ export function AdminDashboardView({
       )}
 
       {activeTab === 'audit' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <div
+          id="admin-panel-audit"
+          role="tabpanel"
+          aria-labelledby="admin-tab-audit"
+          className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
+        >
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <ClipboardList className="w-4 h-4 text-blue-700" aria-hidden="true" />
             Security &amp; Action Audit Trail

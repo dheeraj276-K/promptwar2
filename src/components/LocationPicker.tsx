@@ -143,10 +143,12 @@ export function LocationPicker({
         <select
           id="campus-zone-select"
           value={CAMPUS_ZONES.find((z) => z.name === campusArea)?.id || ''}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'location-picker-error' : undefined}
           onChange={(e) => {
             if (e.target.value) handleZoneSelect(e.target.value);
           }}
-          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
         >
           <option value="">Select a campus building...</option>
           {CAMPUS_ZONES.map((z) => (
@@ -191,9 +193,11 @@ export function LocationPicker({
           id="custom-campus-area"
           type="text"
           value={campusArea}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'location-picker-error' : undefined}
           onChange={(e) => onChange({ campusArea: e.target.value, lat, lng })}
           placeholder="e.g., Campus Commons & Main Library — 2nd Floor"
-          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
         />
       </div>
 
@@ -211,7 +215,12 @@ export function LocationPicker({
         </p>
       )}
       {error && (
-        <p className="text-xs text-red-700" role="alert" aria-live="assertive">
+        <p
+          id="location-picker-error"
+          className="text-xs text-red-700"
+          role="alert"
+          aria-live="assertive"
+        >
           {error}
         </p>
       )}

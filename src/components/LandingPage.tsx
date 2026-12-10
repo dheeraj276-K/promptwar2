@@ -269,7 +269,7 @@ export function LandingPage({
                 <button
                   type="button"
                   onClick={() => onEnterWorkspace('report-lost')}
-                  className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-lg transition-colors"
+                  className="px-4 py-2.5 bg-blue-700 hover:bg-blue-600 text-white text-sm font-semibold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400"
                 >
                   File a Report Now
                 </button>

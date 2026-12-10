@@ -148,20 +148,20 @@ GitHub Actions (`.github/workflows/ci.yml`) automatically validates formatting, 
 ### Local Verification Commands
 
 ```bash
-npm run lint          # TypeScript typecheck (tsc --noEmit) + ESLint (TypeScript, React Hooks, jsx-a11y)
-npm run lint:rules    # ESLint audit on firestore.rules (@firebase/eslint-plugin-security-rules)
-npm run format:check  # Prettier formatting verification
-npm test              # 27 tests across unit logic, server API security, and Firestore rules
-npm run build         # Production Vite client bundle with code-split lazy chunks
+npm run lint           # TypeScript typecheck (tsc --noEmit) + ESLint (TypeScript, React Hooks, jsx-a11y)
+npm run lint:rules     # ESLint audit on firestore.rules (@firebase/eslint-plugin-security-rules)
+npm run format:check   # Prettier formatting verification
+npm run test:coverage  # 34 tests with Node V8 coverage across agents, API security, and Firestore rules
+npm run build          # Production Vite client bundle with code-split lazy chunks
 ```
 
 ### Verified Results
 
-- **`npm test`:** `27 passed, 0 failed` (`src/utils/agents.test.ts`, `server/api.test.ts`, `firestore.rules.test.ts`).
+- **`npm run test:coverage`:** `34 passed, 0 failed` (`src/utils/agents.test.ts`, `server/api.test.ts`, `firestore.rules.test.ts`) with `96.58%` line coverage (`72.78%` branches, `91.91%` functions) across tested modules.
 - **`npm run lint` & `npm run lint:rules`:** Passed with `0 errors, 0 warnings`.
 - **`npm run format:check`:** All matched files conform to Prettier style.
 - **`npm run build`:** Succeeded with `MapExplorer`, `AdminDashboardView`, `ReportDetailModal`, and `VerificationModal` emitted as lazy-loaded chunks.
-- **Browser Audit (`playwright-cli`):** Verified desktop (`1440×900`) and mobile (`390×844`, `0px` horizontal overflow) views, keyboard skip link, inline form validation, Escape dialog/drawer dismissal, and `0` browser console errors/warnings.
+- **Browser Audit (`playwright-cli`):** Verified desktop (`1440×900`) and mobile (`390×844`, `0px` horizontal overflow) views, keyboard skip link, inline form validation, modal focus/Escape restoration, and `0` browser console errors/warnings.
 
 ---
 

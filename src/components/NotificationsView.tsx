@@ -54,6 +54,7 @@ export function NotificationsView({
           >
             <button
               type="button"
+              aria-pressed={filterMode === 'all'}
               onClick={() => {
                 setFilterMode('all');
                 setPage(1);
@@ -66,6 +67,7 @@ export function NotificationsView({
             </button>
             <button
               type="button"
+              aria-pressed={filterMode === 'unread'}
               onClick={() => {
                 setFilterMode('unread');
                 setPage(1);

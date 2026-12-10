@@ -90,6 +90,66 @@ export interface DeterministicMatchResult {
   explanation: string;
 }
 
+export function normalizeMatchingWeights(
+  weights?: Partial<MatchingWeights> | null
+): MatchingWeights {
+  if (!weights || typeof weights !== 'object') {
+    return { ...DEFAULT_MATCHING_WEIGHTS };
+  }
+  const candidate: MatchingWeights = {
+    image:
+      typeof weights.image === 'number' && Number.isFinite(weights.image) && weights.image >= 0
+        ? weights.image
+        : DEFAULT_MATCHING_WEIGHTS.image,
+    description:
+      typeof weights.description === 'number' &&
+      Number.isFinite(weights.description) &&
+      weights.description >= 0
+        ? weights.description
+        : DEFAULT_MATCHING_WEIGHTS.description,
+    category:
+      typeof weights.category === 'number' &&
+      Number.isFinite(weights.category) &&
+      weights.category >= 0
+        ? weights.category
+        : DEFAULT_MATCHING_WEIGHTS.category,
+    distinguishing:
+      typeof weights.distinguishing === 'number' &&
+      Number.isFinite(weights.distinguishing) &&
+      weights.distinguishing >= 0
+        ? weights.distinguishing
+        : DEFAULT_MATCHING_WEIGHTS.distinguishing,
+    location:
+      typeof weights.location === 'number' &&
+      Number.isFinite(weights.location) &&
+      weights.location >= 0
+        ? weights.location
+        : DEFAULT_MATCHING_WEIGHTS.location,
+    time:
+      typeof weights.time === 'number' && Number.isFinite(weights.time) && weights.time >= 0
+        ? weights.time
+        : DEFAULT_MATCHING_WEIGHTS.time,
+  };
+  const total =
+    candidate.image +
+    candidate.description +
+    candidate.category +
+    candidate.distinguishing +
+    candidate.location +
+    candidate.time;
+  if (total <= 0) {
+    return { ...DEFAULT_MATCHING_WEIGHTS };
+  }
+  return {
+    image: candidate.image / total,
+    description: candidate.description / total,
+    category: candidate.category / total,
+    distinguishing: candidate.distinguishing / total,
+    location: candidate.location / total,
+    time: candidate.time / total,
+  };
+}
+
 /**
  * Agent 2: Semantic Matching Agent (Deterministic Weighted Engine)
  * Computes explainable weighted compatibility across visual metadata, description,
@@ -100,6 +160,7 @@ export function evaluateDeterministicMatch(
   found: ItemReport,
   weights: MatchingWeights = DEFAULT_MATCHING_WEIGHTS
 ): DeterministicMatchResult {
+  const effectiveWeights = normalizeMatchingWeights(weights);
   const matchingCharacteristics: string[] = [];
   const differences: string[] = [];
 
@@ -253,12 +314,12 @@ export function evaluateDeterministicMatch(
   };
 
   const weighted =
-    breakdown.image * weights.image +
-    breakdown.description * weights.description +
-    breakdown.category * weights.category +
-    breakdown.distinguishing * weights.distinguishing +
-    breakdown.location * weights.location +
-    breakdown.time * weights.time;
+    breakdown.image * effectiveWeights.image +
+    breakdown.description * effectiveWeights.description +
+    breakdown.category * effectiveWeights.category +
+    breakdown.distinguishing * effectiveWeights.distinguishing +
+    breakdown.location * effectiveWeights.location +
+    breakdown.time * effectiveWeights.time;
 
   const score = Math.round(Math.min(100, Math.max(0, weighted)));
   const confidence: MatchConfidence = score >= 72 ? 'high' : score >= 48 ? 'medium' : 'low';

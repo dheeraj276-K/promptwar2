@@ -1,6 +1,12 @@
+import type { GoogleGenAI } from '@google/genai';
 import { Type } from '@google/genai';
 import { sanitizeForPrompt } from '../../src/utils/validation';
-import { getGeminiClient, getGeminiModel, withExponentialBackoff } from '../geminiClient';
+import {
+  getGeminiClient,
+  getGeminiModel,
+  safeParseAgentJson,
+  withExponentialBackoff,
+} from '../geminiClient';
 
 export interface AiVerificationEvaluation {
   semanticAlignmentScore: number;
@@ -14,8 +20,9 @@ export async function runOwnershipVerificationAgent(params: {
   answers: string[];
   hiddenCharacteristics: string;
   brandOrModel?: string;
+  aiClient?: Pick<GoogleGenAI, 'models'>;
 }): Promise<AiVerificationEvaluation> {
-  const ai = getGeminiClient();
+  const ai = params.aiClient ?? getGeminiClient();
   const model = getGeminiModel();
 
   const qaLines = params.questions
@@ -69,7 +76,7 @@ export async function runOwnershipVerificationAgent(params: {
   if (!raw) {
     throw new Error('Ownership Verification Agent returned an empty response.');
   }
-  const parsed = JSON.parse(raw) as AiVerificationEvaluation;
+  const parsed = safeParseAgentJson<AiVerificationEvaluation>(raw, 'Ownership Verification Agent');
   return {
     semanticAlignmentScore: Math.max(0, Math.min(100, Number(parsed.semanticAlignmentScore) || 0)),
     inconsistencies: (parsed.inconsistencies || []).slice(0, 6).map((s) => String(s).slice(0, 160)),

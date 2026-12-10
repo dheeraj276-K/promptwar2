@@ -480,13 +480,15 @@ export function ReportForm({
                 id="report-item-name"
                 type="text"
                 value={itemName}
+                aria-invalid={Boolean(errors.itemName)}
+                aria-describedby={errors.itemName ? 'err-item-name' : undefined}
                 onChange={(e) => setItemName(e.target.value)}
                 maxLength={FIELD_LIMITS.itemNameMax}
                 placeholder="e.g., Matte Black Commuter Backpack"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
               {errors.itemName && (
-                <p className="mt-1 text-xs text-red-700" role="alert">
+                <p id="err-item-name" className="mt-1 text-xs text-red-700" role="alert">
                   {errors.itemName}
                 </p>
               )}
@@ -527,11 +529,13 @@ export function ReportForm({
                 id="report-datetime"
                 type="datetime-local"
                 value={dateTime}
+                aria-invalid={Boolean(errors.dateTime)}
+                aria-describedby={errors.dateTime ? 'err-datetime' : undefined}
                 onChange={(e) => setDateTime(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
               {errors.dateTime && (
-                <p className="mt-1 text-xs text-red-700" role="alert">
+                <p id="err-datetime" className="mt-1 text-xs text-red-700" role="alert">
                   {errors.dateTime}
                 </p>
               )}
@@ -585,15 +589,19 @@ export function ReportForm({
               id="report-description"
               rows={3}
               value={description}
+              aria-invalid={Boolean(errors.description)}
+              aria-describedby="report-desc-help"
               onChange={(e) => setDescription(e.target.value)}
               maxLength={FIELD_LIMITS.descriptionMax}
               placeholder="Describe general appearance, size, outer wear, and where on campus it was last seen."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
             <div className="flex justify-between text-xs text-slate-600 mt-1">
-              <span>
+              <span id="report-desc-help">
                 {errors.description ? (
-                  <span className="text-red-700">{errors.description}</span>
+                  <span className="text-red-700" role="alert">
+                    {errors.description}
+                  </span>
                 ) : (
                   'Minimum 10 characters'
                 )}
@@ -641,6 +649,8 @@ export function ReportForm({
               id="report-hidden"
               rows={2}
               value={hiddenCharacteristics}
+              aria-invalid={Boolean(errors.hiddenCharacteristics)}
+              aria-describedby={errors.hiddenCharacteristics ? 'err-hidden' : undefined}
               onChange={(e) => setHiddenCharacteristics(e.target.value)}
               maxLength={FIELD_LIMITS.hiddenCharacteristicsMax}
               placeholder={
@@ -648,10 +658,10 @@ export function ReportForm({
                   ? 'e.g., Inside front pocket has a yellow graph notebook and initials ML on the care tag.'
                   : 'e.g., Contents inside pocket, inner sticker, or last 4 digits of serial number.'
               }
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
             {errors.hiddenCharacteristics && (
-              <p className="mt-1 text-xs text-red-700" role="alert">
+              <p id="err-hidden" className="mt-1 text-xs text-red-700" role="alert">
                 {errors.hiddenCharacteristics}
               </p>
             )}
@@ -710,15 +720,17 @@ export function ReportForm({
                   id="report-contact-val"
                   type="text"
                   value={contactValue}
+                  aria-invalid={Boolean(errors.contactValue)}
+                  aria-describedby={errors.contactValue ? 'err-contact-val' : undefined}
                   onChange={(e) => setContactValue(e.target.value)}
                   maxLength={FIELD_LIMITS.contactValueMax}
                   placeholder={
                     contactPreference === 'campus_email' ? 'name@campus.edu' : '(555) 123-4567'
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
                 {errors.contactValue && (
-                  <p className="mt-1 text-xs text-red-700" role="alert">
+                  <p id="err-contact-val" className="mt-1 text-xs text-red-700" role="alert">
                     {errors.contactValue}
                   </p>
                 )}

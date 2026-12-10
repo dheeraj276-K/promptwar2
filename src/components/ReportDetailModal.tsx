@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Lock, MapPin, ShieldAlert, Sparkles, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { ItemReport, MatchRecord, ReportPrivateDetails } from '../types/domain';
@@ -58,12 +58,19 @@ export function ReportDetailModal({
         ? fetchedPrivate.details
         : null;
 
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus?.();
+    };
   }, [onClose]);
 
   return (
@@ -89,10 +96,11 @@ export function ReportDetailModal({
             </h3>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close report details"
-            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>

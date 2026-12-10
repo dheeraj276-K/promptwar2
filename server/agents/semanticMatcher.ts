@@ -1,7 +1,13 @@
+import type { GoogleGenAI } from '@google/genai';
 import { Type } from '@google/genai';
 import type { ItemReport } from '../../src/types/domain';
 import { sanitizeForPrompt } from '../../src/utils/validation';
-import { getGeminiClient, getGeminiModel, withExponentialBackoff } from '../geminiClient';
+import {
+  getGeminiClient,
+  getGeminiModel,
+  safeParseAgentJson,
+  withExponentialBackoff,
+} from '../geminiClient';
 
 export interface SemanticComparisonOutput {
   semanticCompatibilityScore: number;
@@ -18,6 +24,7 @@ const MAX_SEMANTIC_CACHE_ENTRIES = 500;
 export async function runSemanticMatchingAgent(params: {
   lost: ItemReport;
   found: ItemReport;
+  aiClient?: Pick<GoogleGenAI, 'models'>;
 }): Promise<SemanticComparisonOutput> {
   const cacheKey = `${params.lost.id}:${params.lost.updatedAtMs}:${params.found.id}:${params.found.updatedAtMs}`;
   const cached = semanticMatchCache.get(cacheKey);
@@ -31,7 +38,7 @@ export async function runSemanticMatchingAgent(params: {
   }
 
   const job = (async () => {
-    const ai = getGeminiClient();
+    const ai = params.aiClient ?? getGeminiClient();
     const model = getGeminiModel();
 
     const promptContent = [
@@ -104,7 +111,7 @@ export async function runSemanticMatchingAgent(params: {
     if (!raw) {
       throw new Error('Semantic Matching Agent returned an empty response.');
     }
-    const parsed = JSON.parse(raw) as SemanticComparisonOutput;
+    const parsed = safeParseAgentJson<SemanticComparisonOutput>(raw, 'Semantic Matching Agent');
     const output: SemanticComparisonOutput = {
       semanticCompatibilityScore: Math.max(
         0,

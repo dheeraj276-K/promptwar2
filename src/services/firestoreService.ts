@@ -12,6 +12,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import type { User } from 'firebase/auth';
@@ -19,6 +20,7 @@ import { auth, db, handleFirestoreError, OperationType, storage } from '../fireb
 import type {
   AiImageMetadata,
   AuditLog,
+  ItemCategory,
   ItemReport,
   MatchRecord,
   NotificationRecord,
@@ -30,11 +32,47 @@ import type {
 } from '../types/domain';
 import { applyPublicLocationPrivacy } from '../utils/locationIntelligence';
 import { generateReportCode, sanitizeText, type ReportFormInput } from '../utils/validation';
+import {
+  buildAiMetadataPayload,
+  buildMatchFirestorePayload,
+  buildNotificationFirestorePayload,
+  buildRecoveryFirestorePayload,
+  buildReportUpdatePayload,
+  buildVerificationFirestorePayload,
+} from './firestorePayloads';
 
 function tsToMs(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
   if (typeof val === 'number') return val;
   return Date.now();
+}
+
+function mapDatedDoc<T extends object>(
+  d: QueryDocumentSnapshot
+): T & {
+  id: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+} {
+  const raw = d.data();
+  return {
+    ...(raw as T),
+    id: d.id,
+    createdAtMs: tsToMs(raw.createdAt),
+    updatedAtMs: tsToMs(raw.updatedAt),
+  };
+}
+
+function mergeDualSnapshotDocs<T extends { id: string }>(
+  firstDocs: QueryDocumentSnapshot[],
+  secondDocs: QueryDocumentSnapshot[],
+  mapper: (d: QueryDocumentSnapshot) => T
+): T[] {
+  const byId: Record<string, T> = {};
+  for (const d of [...firstDocs, ...secondDocs]) {
+    byId[d.id] = mapper(d);
+  }
+  return Object.values(byId);
 }
 
 export async function ensureUserProfile(user: User): Promise<'student' | 'admin'> {
@@ -148,23 +186,7 @@ export async function createFirestoreReport(params: {
   if (params.input.brandOrModel)
     publicPayload.brandOrModel = sanitizeText(params.input.brandOrModel, 80);
   if (params.aiMetadata) {
-    publicPayload.aiMetadata = {
-      category: sanitizeText(params.aiMetadata.category, 60),
-      objectType: sanitizeText(params.aiMetadata.objectType, 80),
-      primaryColor: sanitizeText(params.aiMetadata.primaryColor, 40),
-      secondaryColor: sanitizeText(params.aiMetadata.secondaryColor || '', 40),
-      shape: sanitizeText(params.aiMetadata.shape || '', 80),
-      brandOrModel: sanitizeText(params.aiMetadata.brandOrModel || 'Unknown', 80),
-      brandConfidence: params.aiMetadata.brandConfidence,
-      distinguishingMarks: (params.aiMetadata.distinguishingMarks || [])
-        .slice(0, 10)
-        .map((s) => sanitizeText(s, 120)),
-      visibleAccessories: (params.aiMetadata.visibleAccessories || [])
-        .slice(0, 10)
-        .map((s) => sanitizeText(s, 120)),
-      imageQuality: params.aiMetadata.imageQuality,
-      observedSummary: sanitizeText(params.aiMetadata.observedSummary, 400),
-    };
+    publicPayload.aiMetadata = buildAiMetadataPayload(params.aiMetadata);
   }
 
   try {
@@ -283,6 +305,37 @@ export async function fetchReportPrivateDetails(
   }
 }
 
+export async function updateFirestoreReportDetails(params: {
+  report: ItemReport;
+  updates: {
+    itemName: string;
+    category: ItemCategory;
+    description: string;
+    campusArea: string;
+    primaryColor?: string;
+    brandOrModel?: string;
+  };
+  user: User;
+}): Promise<void> {
+  const colName = params.report.type === 'lost' ? 'lostReports' : 'foundReports';
+  try {
+    await updateDoc(doc(db, colName, params.report.id), {
+      ...buildReportUpdatePayload(params.updates),
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog({
+      actorId: params.user.uid,
+      actorEmail: params.user.email || '',
+      action: 'REPORT_EDITED',
+      targetCollection: colName,
+      targetId: params.report.id,
+      summary: `Updated details on ${params.report.reportCode}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `${colName}/${params.report.id}`);
+  }
+}
+
 export async function updateReportStatus(
   type: ReportType,
   reportId: string,
@@ -304,7 +357,7 @@ export async function saveMatchToFirestore(
 ): Promise<string> {
   try {
     const docRef = await addDoc(collection(db, 'matches'), {
-      ...match,
+      ...buildMatchFirestorePayload(match),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -317,29 +370,18 @@ export async function saveMatchToFirestore(
 export async function fetchUserMatches(uid: string, isAdmin: boolean): Promise<MatchRecord[]> {
   try {
     if (isAdmin) {
-      const q = query(collection(db, 'matches'), limit(60));
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({
-        ...(d.data() as Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
-        id: d.id,
-        createdAtMs: tsToMs(d.data().createdAt),
-        updatedAtMs: tsToMs(d.data().updatedAt),
-      }));
+      const snap = await getDocs(query(collection(db, 'matches'), limit(60)));
+      return snap.docs.map((d) =>
+        mapDatedDoc<Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>>(d)
+      );
     }
     const [lostSnap, foundSnap] = await Promise.all([
       getDocs(query(collection(db, 'matches'), where('lostReporterId', '==', uid), limit(30))),
       getDocs(query(collection(db, 'matches'), where('foundReporterId', '==', uid), limit(30))),
     ]);
-    const map: Record<string, MatchRecord> = {};
-    for (const d of [...lostSnap.docs, ...foundSnap.docs]) {
-      map[d.id] = {
-        ...(d.data() as Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
-        id: d.id,
-        createdAtMs: tsToMs(d.data().createdAt),
-        updatedAtMs: tsToMs(d.data().updatedAt),
-      };
-    }
-    return Object.values(map);
+    return mergeDualSnapshotDocs(lostSnap.docs, foundSnap.docs, (d) =>
+      mapDatedDoc<Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>>(d)
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'matches');
   }
@@ -354,12 +396,9 @@ export async function fetchUserNotifications(uid: string): Promise<NotificationR
       limit(40)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({
-      ...(d.data() as Omit<NotificationRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
-      id: d.id,
-      createdAtMs: tsToMs(d.data().createdAt),
-      updatedAtMs: tsToMs(d.data().updatedAt),
-    }));
+    return snap.docs.map((d) =>
+      mapDatedDoc<Omit<NotificationRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>>(d)
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'notifications');
   }
@@ -370,7 +409,7 @@ export async function createNotificationInFirestore(
 ): Promise<string> {
   try {
     const refDoc = await addDoc(collection(db, 'notifications'), {
-      ...draft,
+      ...buildNotificationFirestorePayload(draft),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -391,6 +430,89 @@ export async function markNotificationRead(notificationId: string): Promise<void
   }
 }
 
+export async function submitVerificationAndMarkMatch(
+  verification: VerificationRequest
+): Promise<void> {
+  try {
+    await setDoc(doc(db, 'verificationRequests', verification.id), {
+      ...buildVerificationFirestorePayload(verification),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'matches', verification.matchId), {
+      status: 'verifying',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `verificationRequests/${verification.id}`);
+  }
+}
+
+export async function applyAdminVerificationDecision(params: {
+  verification: VerificationRequest;
+  decision: 'approved' | 'rejected';
+  note: string;
+  adminUser: User;
+  recovery?: RecoveryRecord;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'verificationRequests', params.verification.id), {
+      status: params.decision,
+      reviewedBy: params.adminUser.uid,
+      reviewNote: sanitizeText(params.note, 300),
+      updatedAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'matches', params.verification.matchId), {
+      status: params.decision === 'approved' ? 'verified' : 'rejected',
+      updatedAt: serverTimestamp(),
+    });
+    if (params.recovery) {
+      await setDoc(doc(db, 'recoveryRecords', params.recovery.id), {
+        ...buildRecoveryFirestorePayload(params.recovery),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await writeAuditLog({
+      actorId: params.adminUser.uid,
+      actorEmail: params.adminUser.email || '',
+      action: `VERIFICATION_${params.decision.toUpperCase()}`,
+      targetCollection: 'verificationRequests',
+      targetId: params.verification.id,
+      summary: `Admin ${params.decision} verification ${params.verification.id}`,
+    });
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `verificationRequests/${params.verification.id}`
+    );
+  }
+}
+
+export async function updateRecoveryAndSyncReports(recovery: RecoveryRecord): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'recoveryRecords', recovery.id), {
+      ownerConfirmed: Boolean(recovery.ownerConfirmed),
+      finderConfirmed: Boolean(recovery.finderConfirmed),
+      status: recovery.status,
+      updatedAt: serverTimestamp(),
+    });
+    if (recovery.status === 'completed') {
+      await Promise.all([
+        updateReportStatus('lost', recovery.lostReportId, 'recovered'),
+        updateReportStatus('found', recovery.foundReportId, 'recovered'),
+        updateDoc(doc(db, 'matches', recovery.matchId), {
+          status: 'recovered',
+          updatedAt: serverTimestamp(),
+        }),
+      ]);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `recoveryRecords/${recovery.id}`);
+  }
+}
+
 export async function fetchVerificationRequests(
   uid: string,
   isAdmin: boolean
@@ -398,12 +520,9 @@ export async function fetchVerificationRequests(
   try {
     if (isAdmin) {
       const snap = await getDocs(query(collection(db, 'verificationRequests'), limit(60)));
-      return snap.docs.map((d) => ({
-        ...(d.data() as Omit<VerificationRequest, 'id' | 'createdAtMs' | 'updatedAtMs'>),
-        id: d.id,
-        createdAtMs: tsToMs(d.data().createdAt),
-        updatedAtMs: tsToMs(d.data().updatedAt),
-      }));
+      return snap.docs.map((d) =>
+        mapDatedDoc<Omit<VerificationRequest, 'id' | 'createdAtMs' | 'updatedAtMs'>>(d)
+      );
     }
     const [claimSnap, findSnap] = await Promise.all([
       getDocs(
@@ -413,16 +532,9 @@ export async function fetchVerificationRequests(
         query(collection(db, 'verificationRequests'), where('finderId', '==', uid), limit(30))
       ),
     ]);
-    const map: Record<string, VerificationRequest> = {};
-    for (const d of [...claimSnap.docs, ...findSnap.docs]) {
-      map[d.id] = {
-        ...(d.data() as Omit<VerificationRequest, 'id' | 'createdAtMs' | 'updatedAtMs'>),
-        id: d.id,
-        createdAtMs: tsToMs(d.data().createdAt),
-        updatedAtMs: tsToMs(d.data().updatedAt),
-      };
-    }
-    return Object.values(map);
+    return mergeDualSnapshotDocs(claimSnap.docs, findSnap.docs, (d) =>
+      mapDatedDoc<Omit<VerificationRequest, 'id' | 'createdAtMs' | 'updatedAtMs'>>(d)
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'verificationRequests');
   }
@@ -435,27 +547,17 @@ export async function fetchRecoveryRecords(
   try {
     if (isAdmin) {
       const snap = await getDocs(query(collection(db, 'recoveryRecords'), limit(60)));
-      return snap.docs.map((d) => ({
-        ...(d.data() as Omit<RecoveryRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
-        id: d.id,
-        createdAtMs: tsToMs(d.data().createdAt),
-        updatedAtMs: tsToMs(d.data().updatedAt),
-      }));
+      return snap.docs.map((d) =>
+        mapDatedDoc<Omit<RecoveryRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>>(d)
+      );
     }
     const [ownSnap, findSnap] = await Promise.all([
       getDocs(query(collection(db, 'recoveryRecords'), where('ownerId', '==', uid), limit(30))),
       getDocs(query(collection(db, 'recoveryRecords'), where('finderId', '==', uid), limit(30))),
     ]);
-    const map: Record<string, RecoveryRecord> = {};
-    for (const d of [...ownSnap.docs, ...findSnap.docs]) {
-      map[d.id] = {
-        ...(d.data() as Omit<RecoveryRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
-        id: d.id,
-        createdAtMs: tsToMs(d.data().createdAt),
-        updatedAtMs: tsToMs(d.data().updatedAt),
-      };
-    }
-    return Object.values(map);
+    return mergeDualSnapshotDocs(ownSnap.docs, findSnap.docs, (d) =>
+      mapDatedDoc<Omit<RecoveryRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>>(d)
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'recoveryRecords');
   }
@@ -465,11 +567,14 @@ export async function fetchAuditLogs(): Promise<AuditLog[]> {
   try {
     const q = query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(50));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({
-      ...(d.data() as Omit<AuditLog, 'id' | 'createdAtMs'>),
-      id: d.id,
-      createdAtMs: tsToMs(d.data().createdAt),
-    }));
+    return snap.docs.map((d) => {
+      const raw = d.data();
+      return {
+        ...(raw as Omit<AuditLog, 'id' | 'createdAtMs'>),
+        id: d.id,
+        createdAtMs: tsToMs(raw.createdAt),
+      };
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'auditLogs');
   }

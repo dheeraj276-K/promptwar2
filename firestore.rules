@@ -457,8 +457,9 @@ service cloud.firestore {
         isSignedIn() &&
         isValidVerification(incoming()) &&
         incoming().claimantId == request.auth.uid &&
-        incoming().status == 'pending_answers' &&
-        incoming().recommendation == 'pending' &&
+        incoming().status in ['pending_answers', 'submitted', 'under_admin_review'] &&
+        !('reviewedBy' in incoming()) &&
+        !('reviewNote' in incoming()) &&
         exists(/databases/$(database)/documents/matches/$(incoming().matchId)) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -472,8 +473,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (existing().claimantId == request.auth.uid &&
-           existing().status == 'pending_answers' &&
+           existing().status in ['pending_answers', 'submitted', 'under_admin_review'] &&
            incoming().status in ['submitted', 'under_admin_review'] &&
+           !('reviewedBy' in incoming()) &&
+           !('reviewNote' in incoming()) &&
            incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'deterministicScore', 'aiAssessment', 'recommendation', 'status', 'updatedAt']))
         );
       allow delete: if isValidId(verificationId) && isAdmin();
@@ -485,7 +488,23 @@ service cloud.firestore {
       allow create: if isValidId(notificationId) &&
         isSignedIn() &&
         isValidNotification(incoming()) &&
-        (incoming().recipientId == request.auth.uid || isAdmin()) &&
+        (
+          incoming().recipientId == request.auth.uid ||
+          isAdmin() ||
+          (
+            'relatedMatchId' in incoming() &&
+            isValidId(incoming().relatedMatchId) &&
+            exists(/databases/$(database)/documents/matches/$(incoming().relatedMatchId)) &&
+            (
+              get(/databases/$(database)/documents/matches/$(incoming().relatedMatchId)).data.lostReporterId == request.auth.uid ||
+              get(/databases/$(database)/documents/matches/$(incoming().relatedMatchId)).data.foundReporterId == request.auth.uid
+            ) &&
+            (
+              get(/databases/$(database)/documents/matches/$(incoming().relatedMatchId)).data.lostReporterId == incoming().recipientId ||
+              get(/databases/$(database)/documents/matches/$(incoming().relatedMatchId)).data.foundReporterId == incoming().recipientId
+            )
+          )
+        ) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(notificationId) &&

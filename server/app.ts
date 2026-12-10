@@ -1,7 +1,9 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
+import type { GoogleGenAI } from '@google/genai';
 import { runImageDetectiveAgent } from './agents/imageDetective';
 import { runSemanticMatchingAgent } from './agents/semanticMatcher';
 import { runOwnershipVerificationAgent } from './agents/ownershipVerifier';
+import { mapGeminiErrorStatus } from './geminiClient';
 import {
   AuthenticatedRequest,
   createHelmetMiddleware,
@@ -12,13 +14,18 @@ import {
   validateSemanticMatchBody,
   validateVerifyOwnershipBody,
 } from './security';
-import { evaluateDeterministicMatch } from '../src/utils/matchingEngine';
+import {
+  evaluateDeterministicMatch,
+  normalizeMatchingWeights,
+  type MatchingWeights,
+} from '../src/utils/matchingEngine';
 import { evaluateVerificationAnswers } from '../src/utils/verificationEngine';
 import type { ItemReport } from '../src/types/domain';
 
 export interface ApiRouterOptions {
   globalMaxRequests?: number;
   aiMaxRequests?: number;
+  aiClient?: Pick<GoogleGenAI, 'models'>;
 }
 
 export function createApiRouter(options: ApiRouterOptions = {}): express.Router {
@@ -70,24 +77,24 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
           res.status(400).json({ error: 'imageBase64 is required for image analysis.' });
           return;
         }
-        const safeMime =
-          typeof mimeType === 'string' &&
-          ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)
-            ? mimeType
-            : 'image/jpeg';
+        if (
+          mimeType !== undefined &&
+          (typeof mimeType !== 'string' ||
+            !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType))
+        ) {
+          res.status(400).json({ error: 'Unsupported mimeType. Use JPEG, PNG, or WebP.' });
+          return;
+        }
+        const safeMime = typeof mimeType === 'string' ? mimeType : 'image/jpeg';
         const result = await runImageDetectiveAgent({
           imageBase64,
           declaredMimeType: safeMime,
+          aiClient: options.aiClient,
         });
         res.json(result);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Image Detective analysis failed.';
-        const status = msg.includes('GEMINI_API_KEY_MISSING')
-          ? 503
-          : msg.includes('Invalid image') || msg.includes('Image size')
-            ? 400
-            : 502;
-        res.status(status).json({ error: msg });
+        res.status(mapGeminiErrorStatus(err)).json({ error: msg });
       }
     }
   );
@@ -106,12 +113,18 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
           res.status(400).json({ error: validation.error });
           return;
         }
-        const { lostReport, foundReport } = req.body as {
+        const { lostReport, foundReport, weights } = req.body as {
           lostReport: ItemReport;
           foundReport: ItemReport;
+          weights?: Partial<MatchingWeights>;
         };
 
-        const deterministic = evaluateDeterministicMatch(lostReport, foundReport);
+        const normalizedWeights = normalizeMatchingWeights(weights);
+        const deterministic = evaluateDeterministicMatch(
+          lostReport,
+          foundReport,
+          normalizedWeights
+        );
 
         // Skip expensive Gemini call for clearly incompatible pairs
         if (deterministic.score < 25) {
@@ -132,6 +145,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
         const aiComparison = await runSemanticMatchingAgent({
           lost: lostReport,
           found: foundReport,
+          aiClient: options.aiClient,
         });
         const blendedScore = Math.round(
           deterministic.score * 0.7 + aiComparison.semanticCompatibilityScore * 0.3
@@ -155,8 +169,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Semantic matching failed.';
-        const status = msg.includes('GEMINI_API_KEY_MISSING') ? 503 : 502;
-        res.status(status).json({ error: msg });
+        res.status(mapGeminiErrorStatus(err)).json({ error: msg });
       }
     }
   );
@@ -200,6 +213,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
             answers,
             hiddenCharacteristics,
             brandOrModel: typeof brandOrModel === 'string' ? brandOrModel.slice(0, 80) : undefined,
+            aiClient: options.aiClient,
           });
           combinedScore = Math.round(
             deterministic.deterministicScore * 0.6 + aiEval.semanticAlignmentScore * 0.4

@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   AlertTriangle,
   Bell,
@@ -16,7 +15,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { auth, db, signInWithGoogle, signOutUser } from './firebase';
+import { auth, signInWithGoogle, signOutUser } from './firebase';
 import {
   AuditLog,
   ItemCategory,
@@ -40,6 +39,7 @@ import {
   DEMO_VERIFICATIONS,
 } from './data/demoSeed';
 import {
+  applyAdminVerificationDecision,
   createFirestoreReport,
   createNotificationInFirestore,
   ensureUserProfile,
@@ -51,13 +51,22 @@ import {
   fetchVerificationRequests,
   markNotificationRead,
   saveMatchToFirestore,
+  submitVerificationAndMarkMatch,
+  updateFirestoreReportDetails,
+  updateRecoveryAndSyncReports,
   updateReportStatus,
   uploadReportImage,
   writeAuditLog,
 } from './services/firestoreService';
 import { evaluateDeterministicMatch, type MatchingWeights } from './utils/matchingEngine';
-import { createNotificationDraft, shouldSendNotification } from './utils/notificationEngine';
-import { sanitizeText } from './utils/validation';
+import { createNotificationDraft } from './utils/notificationEngine';
+import {
+  buildMatchRecordDraft,
+  buildRecoveryCompletedNotifications,
+  buildVerificationDecisionNotifications,
+  buildVerificationSubmittedNotifications,
+  collectNewNotifications,
+} from './utils/workflowCoordinator';
 import { LandingPage } from './components/LandingPage';
 import { DashboardView } from './components/DashboardView';
 import { ReportForm } from './components/ReportForm';
@@ -254,6 +263,24 @@ export default function App() {
   const currentUid = user?.uid || DEMO_USER.uid;
   const isAdminEffective = user ? userRole === 'admin' : demoAdminActive;
 
+  const persistAndQueueNotifications = useCallback(
+    async (candidates: Array<Omit<NotificationRecord, 'id'>>) => {
+      const accepted = collectNewNotifications(notifications, candidates);
+      if (accepted.length === 0) return;
+
+      const created: NotificationRecord[] = [];
+      for (const draft of accepted) {
+        let notifId = `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+        if (user) {
+          notifId = await createNotificationInFirestore(draft);
+        }
+        created.push({ ...draft, id: notifId });
+      }
+      setNotifications((prev) => [...created, ...prev]);
+    },
+    [notifications, user]
+  );
+
   // Report Submission Handler (both Live Firestore and Demo Sandbox)
   const handleCreateReport = async (params: {
     report: ItemReport;
@@ -325,21 +352,13 @@ export default function App() {
       const evalResult = evaluateDeterministicMatch(lost, found);
       if (evalResult.score >= 45) {
         const nowMs = Date.now();
-        const matchDraft: Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'> = {
-          lostReportId: lost.id,
-          foundReportId: found.id,
-          lostReporterId: lost.reporterId,
-          foundReporterId: found.reporterId,
-          score: evalResult.score,
-          confidence: evalResult.confidence,
-          breakdown: evalResult.breakdown,
-          matchingCharacteristics: evalResult.matchingCharacteristics,
-          differences: evalResult.differences,
-          distanceMeters: evalResult.distanceMeters,
+        const matchDraft = buildMatchRecordDraft({
+          lost,
+          found,
+          evalResult,
           aiExplanation: `Automatic multi-agent alignment (${evalResult.score}%): ${evalResult.matchingCharacteristics.join('; ') || 'Category & zone proximity match.'}`,
-          status: 'pending',
           isDemo: !user,
-        };
+        });
         let matchId = `match-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
         if (user) {
           matchId = await saveMatchToFirestore(matchDraft);
@@ -362,13 +381,7 @@ export default function App() {
           relatedReportId: lost.id,
           nowMs,
         });
-        if (shouldSendNotification(notifications, notifDraft.dedupeKey)) {
-          let notifId = `notif-${nowMs.toString(36)}`;
-          if (user) {
-            notifId = await createNotificationInFirestore(notifDraft);
-          }
-          setNotifications((prev) => [{ ...notifDraft, id: notifId }, ...prev]);
-        }
+        await persistAndQueueNotifications([notifDraft]);
         break;
       }
     }
@@ -384,7 +397,7 @@ export default function App() {
     );
     const existingKeys = new Set(matches.map((m) => `${m.lostReportId}:${m.foundReportId}`));
     const newlyFoundMatches: MatchRecord[] = [];
-    const newNotifications: NotificationRecord[] = [];
+    const candidateNotifs: Array<Omit<NotificationRecord, 'id'>> = [];
 
     for (const lost of openLost) {
       for (const found of openFound) {
@@ -432,21 +445,20 @@ export default function App() {
         }
 
         const nowMs = Date.now();
-        const draft: Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'> = {
-          lostReportId: lost.id,
-          foundReportId: found.id,
-          lostReporterId: lost.reporterId,
-          foundReporterId: found.reporterId,
-          score: finalScore,
-          confidence,
-          breakdown: det.breakdown,
-          matchingCharacteristics: matchingTraits,
-          differences,
-          distanceMeters: det.distanceMeters,
+        const draft = buildMatchRecordDraft({
+          lost,
+          found,
+          evalResult: {
+            score: finalScore,
+            confidence,
+            breakdown: det.breakdown,
+            matchingCharacteristics: matchingTraits,
+            differences,
+            distanceMeters: det.distanceMeters,
+          },
           aiExplanation: explanation,
-          status: 'pending',
           isDemo: !user,
-        };
+        });
 
         let id = `match-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
         if (user) {
@@ -457,35 +469,26 @@ export default function App() {
         newlyFoundMatches.push(saved);
         existingKeys.add(pairKey);
 
-        const notifDraft = createNotificationDraft({
-          recipientId: lost.reporterId,
-          type: 'potential_match',
-          title: `Potential match found for ${lost.itemName}`,
-          message: `Smart Match Scan scored ${saved.score}% compatibility. Review clues and verify ownership.`,
-          entityId: saved.id,
-          relatedMatchId: saved.id,
-          relatedReportId: lost.id,
-          nowMs,
-        });
-        if (shouldSendNotification([...notifications, ...newNotifications], notifDraft.dedupeKey)) {
-          let notifId = `notif-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-          if (user) {
-            notifId = await createNotificationInFirestore(notifDraft);
-          }
-          newNotifications.push({
-            ...notifDraft,
-            id: notifId,
-          });
-        }
+        candidateNotifs.push(
+          createNotificationDraft({
+            recipientId: lost.reporterId,
+            type: 'potential_match',
+            title: `Potential match found for ${lost.itemName}`,
+            message: `Smart Match Scan scored ${saved.score}% compatibility. Review clues and verify ownership.`,
+            entityId: saved.id,
+            relatedMatchId: saved.id,
+            relatedReportId: lost.id,
+            nowMs,
+          })
+        );
       }
     }
 
     if (newlyFoundMatches.length > 0) {
       setMatches((prev) => [...newlyFoundMatches, ...prev]);
     }
-    if (newNotifications.length > 0) {
-      setNotifications((prev) => [...newNotifications, ...prev]);
-    }
+    await persistAndQueueNotifications(candidateNotifs);
+
     showToast(
       newlyFoundMatches.length > 0
         ? `Found ${newlyFoundMatches.length} new candidate match(es).`
@@ -505,24 +508,7 @@ export default function App() {
     }
   ) => {
     if (user && !report.isDemo) {
-      const colName = report.type === 'lost' ? 'lostReports' : 'foundReports';
-      await updateDoc(doc(db, colName, report.id), {
-        itemName: sanitizeText(updates.itemName, 120),
-        category: updates.category,
-        description: sanitizeText(updates.description, 1200),
-        campusArea: sanitizeText(updates.campusArea, 120),
-        primaryColor: updates.primaryColor ? sanitizeText(updates.primaryColor, 40) : '',
-        brandOrModel: updates.brandOrModel ? sanitizeText(updates.brandOrModel, 80) : '',
-        updatedAt: serverTimestamp(),
-      });
-      await writeAuditLog({
-        actorId: user.uid,
-        actorEmail: user.email || '',
-        action: 'REPORT_EDITED',
-        targetCollection: colName,
-        targetId: report.id,
-        summary: `Updated details on ${report.reportCode}`,
-      });
+      await updateFirestoreReportDetails({ report, updates, user });
     }
 
     const patch = (list: ItemReport[]) =>
@@ -553,15 +539,7 @@ export default function App() {
 
   const handleSubmitVerification = async (verification: VerificationRequest) => {
     if (user) {
-      await setDoc(doc(db, 'verificationRequests', verification.id), {
-        ...verification,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'matches', verification.matchId), {
-        status: 'verifying',
-        updatedAt: serverTimestamp(),
-      });
+      await submitVerificationAndMarkMatch(verification);
     }
     setVerifications((prev) => {
       const exists = prev.some((v) => v.id === verification.id);
@@ -571,6 +549,14 @@ export default function App() {
     });
     setMatches((prev) =>
       prev.map((m) => (m.id === verification.matchId ? { ...m, status: 'verifying' } : m))
+    );
+
+    const lostItem = lostReports.find((r) => r.id === verification.lostReportId);
+    await persistAndQueueNotifications(
+      buildVerificationSubmittedNotifications({
+        verification,
+        lostItemName: lostItem?.itemName,
+      })
     );
     showToast('Verification answers submitted for Campus Safety review.');
     setVerificationMatch(null);
@@ -592,30 +578,12 @@ export default function App() {
     };
 
     if (user) {
-      await updateDoc(doc(db, 'verificationRequests', verification.id), {
-        status: decision,
-        reviewedBy: user.uid,
-        reviewNote: sanitizeText(note, 300),
-        updatedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'matches', verification.matchId), {
-        status: decision === 'approved' ? 'verified' : 'rejected',
-        updatedAt: serverTimestamp(),
-      });
-      if (recovery) {
-        await setDoc(doc(db, 'recoveryRecords', recovery.id), {
-          ...recovery,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await writeAuditLog({
-        actorId: user.uid,
-        actorEmail: user.email || '',
-        action: `VERIFICATION_${decision.toUpperCase()}`,
-        targetCollection: 'verificationRequests',
-        targetId: verification.id,
-        summary: `Admin ${decision} verification ${verification.id}`,
+      await applyAdminVerificationDecision({
+        verification,
+        decision,
+        note,
+        adminUser: user,
+        recovery,
       });
     } else {
       setAuditLogs((prev) => [
@@ -643,6 +611,14 @@ export default function App() {
     if (recovery) {
       setRecoveries((prev) => [recovery, ...prev]);
     }
+    await persistAndQueueNotifications(
+      buildVerificationDecisionNotifications({
+        verification: updatedVerif,
+        decision,
+        recovery,
+        nowMs,
+      })
+    );
     showToast(
       decision === 'approved'
         ? `Ownership approved. Handover code ${recovery?.handoverCode || ''} issued.`
@@ -652,26 +628,11 @@ export default function App() {
 
   const handleUpdateRecovery = async (recovery: RecoveryRecord) => {
     if (user) {
-      await updateDoc(doc(db, 'recoveryRecords', recovery.id), {
-        ownerConfirmed: recovery.ownerConfirmed,
-        finderConfirmed: recovery.finderConfirmed,
-        status: recovery.status,
-        updatedAt: serverTimestamp(),
-      });
+      await updateRecoveryAndSyncReports(recovery);
     }
     setRecoveries((prev) => prev.map((r) => (r.id === recovery.id ? recovery : r)));
 
     if (recovery.status === 'completed') {
-      if (user) {
-        await Promise.all([
-          updateReportStatus('lost', recovery.lostReportId, 'recovered'),
-          updateReportStatus('found', recovery.foundReportId, 'recovered'),
-          updateDoc(doc(db, 'matches', recovery.matchId), {
-            status: 'recovered',
-            updatedAt: serverTimestamp(),
-          }),
-        ]);
-      }
       setLostReports((prev) =>
         prev.map((r) => (r.id === recovery.lostReportId ? { ...r, status: 'recovered' } : r))
       );
@@ -681,6 +642,7 @@ export default function App() {
       setMatches((prev) =>
         prev.map((m) => (m.id === recovery.matchId ? { ...m, status: 'recovered' } : m))
       );
+      await persistAndQueueNotifications(buildRecoveryCompletedNotifications({ recovery }));
       showToast('Recovery completed! Both lost & found reports closed as recovered.');
     } else {
       showToast('Handover confirmation recorded.');
