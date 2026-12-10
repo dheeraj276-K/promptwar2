@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "node --import tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -13,12 +13,15 @@
     "lint:rules": "eslint firestore.rules",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "test:rules": "tsx --test firestore.rules.test.ts",
+    "test:security": "tsx --test firestore.rules.test.ts",
     "test": "tsx --test src/utils/*.test.ts server/*.test.ts firestore.rules.test.ts",
     "test:coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-reporter=spec src/utils/*.test.ts server/*.test.ts firestore.rules.test.ts"
   },
   "dependencies": {
     "@eslint/js": "^9.39.5",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@google/genai": "^3.9.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/cors": "^2.8.19",

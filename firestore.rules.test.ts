@@ -189,3 +189,16 @@ test('storage.rules enforces default-deny, email_verified get, blocked list, saf
   assert.match(storageRulesContent, /request\.resource\.size <= 5 \* 1024 \* 1024/);
   assert.match(storageRulesContent, /image\/\(jpeg\|png\|webp\)/);
 });
+
+test('firestore.rules enforces authentication and admin custom claims without requiring Java emulator binary', () => {
+  assert.match(rulesContent, /request\.auth\.token\.admin == true/);
+  assert.match(rulesContent, /incoming\(\)\.role == 'student'/);
+  assert.match(
+    rulesContent,
+    /incoming\(\)\.status in \['pending_answers', 'submitted', 'under_admin_review'\]/
+  );
+  assert.match(rulesContent, /!\('reviewedBy' in incoming\(\)\)/);
+  assert.match(rulesContent, /!\('reviewNote' in incoming\(\)\)/);
+  assert.match(rulesContent, /incoming\(\)\.status in \['submitted', 'under_admin_review'\]/);
+  assert.match(rulesContent, /'relatedMatchId' in incoming\(\)/);
+});
