@@ -274,7 +274,11 @@ export function ReportForm({
 
   if (submittedCode) {
     return (
-      <div className="max-w-2xl bg-white border border-slate-200 rounded-xl p-8 space-y-4">
+      <div
+        role="status"
+        aria-live="polite"
+        className="max-w-2xl bg-white border border-slate-200 rounded-xl p-8 space-y-4"
+      >
         <div className="flex items-center gap-3 text-emerald-700">
           <CheckCircle2 className="w-6 h-6 shrink-0" aria-hidden="true" />
           <h2 className="text-xl font-semibold text-slate-900">
@@ -381,7 +385,7 @@ export function ReportForm({
                   </button>
                 </div>
               ) : (
-                <label className="flex flex-col items-center justify-center border border-dashed border-slate-300 rounded-lg p-6 text-center cursor-pointer hover:border-blue-500 hover:bg-slate-50 transition-colors aspect-[4/3]">
+                <label className="flex flex-col items-center justify-center border border-dashed border-slate-300 rounded-lg p-6 text-center cursor-pointer hover:border-blue-500 hover:bg-slate-50 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/20 focus-within:bg-slate-50 transition-colors aspect-[4/3]">
                   <Upload className="w-6 h-6 text-slate-400 mb-2" aria-hidden="true" />
                   <span className="text-xs font-medium text-slate-700">
                     Click to select item photograph
@@ -511,7 +515,7 @@ export function ReportForm({
                 id="report-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ItemCategory)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               >
                 {ITEM_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -561,7 +565,7 @@ export function ReportForm({
                 onChange={(e) => setPrimaryColor(e.target.value)}
                 maxLength={FIELD_LIMITS.primaryColorMax}
                 placeholder="e.g., Black, Silver, Navy"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
 
@@ -579,7 +583,7 @@ export function ReportForm({
                 onChange={(e) => setBrandOrModel(e.target.value)}
                 maxLength={FIELD_LIMITS.brandOrModelMax}
                 placeholder="e.g., JBL, Aer, Apple"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
           </div>

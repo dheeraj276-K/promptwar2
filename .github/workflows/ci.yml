@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    name: Lint, Format, Test & Build
+    name: Lint, Format, Security, Test & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -19,14 +19,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+      - name: Install dependencies from package-lock.json
+        run: npm ci
 
-      - name: Install dependencies from single lockfile
-        run: bun install --frozen-lockfile
+      - name: Audit dependencies for vulnerabilities
+        run: npm audit --audit-level=high
 
       - name: TypeScript typecheck & ESLint (including jsx-a11y & React hooks)
         run: npm run lint

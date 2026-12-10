@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Edit3, FileText, Search } from 'lucide-react';
+import { Archive, Edit3, FileText, Search, X } from 'lucide-react';
 import {
   CAMPUS_ZONES,
   ITEM_CATEGORIES,
@@ -234,6 +234,10 @@ export function MyReportsView({
         </div>
       </div>
 
+      <p className="sr-only" aria-live="polite">
+        Showing {myReports.length} personal report(s).
+      </p>
+
       {/* Reports List */}
       {pagedReports.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
@@ -338,12 +342,22 @@ export function MyReportsView({
           aria-labelledby="edit-report-title"
         >
           <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4">
-            <h3
-              id="edit-report-title"
-              className="text-lg font-display font-semibold text-slate-900"
-            >
-              Edit Report ({editingReport.reportCode})
-            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3
+                id="edit-report-title"
+                className="text-lg font-display font-semibold text-slate-900"
+              >
+                Edit Report ({editingReport.reportCode})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingReport(null)}
+                aria-label="Close edit report dialog"
+                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
             <div className="space-y-3">
               <div>
                 <label
@@ -490,9 +504,19 @@ export function MyReportsView({
           aria-labelledby="archive-confirm-title"
         >
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
-            <h3 id="archive-confirm-title" className="text-base font-semibold text-slate-900">
-              Archive Report {confirmArchive.reportCode}?
-            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 id="archive-confirm-title" className="text-base font-semibold text-slate-900">
+                Archive Report {confirmArchive.reportCode}?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmArchive(null)}
+                aria-label="Close archive confirmation dialog"
+                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
             <p className="text-xs text-slate-600">
               Archiving removes &ldquo;{confirmArchive.itemName}&rdquo; from active AI match scans
               while preserving the audit record.

@@ -2,6 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import cors from 'cors';
+import {
+  rateLimit,
+  MemoryStore,
+  type ClientRateLimitInfo,
+  type Store,
+} from 'express-rate-limit';
 import helmet from 'helmet';
 import type { NextFunction, Request, Response } from 'express';
 import { ITEM_CATEGORIES } from '../src/types/domain';
@@ -211,93 +217,72 @@ async function incrementUpstashBucket(
 }
 
 export function createRateLimiter(options: RateLimiterOptions) {
-  const buckets = new Map<string, number[]>();
-  const MAX_TRACKED_KEYS = 2000;
   const prefix = options.keyPrefix || 'rl';
+  const fallbackStore = new MemoryStore();
 
-  const applyInMemoryRateLimit = (key: string, res: Response, next: NextFunction): void => {
-    const now = Date.now();
+  const distributedStore: Store = {
+    localKeys: false,
+    prefix,
+    init: (opts) => {
+      fallbackStore.init(opts);
+    },
+    increment: async (key: string): Promise<ClientRateLimitInfo> => {
+      const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
+      const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 
-    if (buckets.size > MAX_TRACKED_KEYS) {
-      for (const [k, timestamps] of buckets.entries()) {
-        if (timestamps.every((ts) => now - ts >= options.windowMs)) {
-          buckets.delete(k);
-        }
+      if (!upstashUrl || !upstashToken) {
+        return fallbackStore.increment(key);
       }
-    }
 
-    const history = (buckets.get(key) ?? []).filter((ts) => now - ts < options.windowMs);
-    const resetSec = Math.ceil((now + options.windowMs) / 1000);
+      const now = Date.now();
+      const windowSlot = Math.floor(now / options.windowMs);
+      const bucketKey = `${prefix}:${key}:${windowSlot}`;
+      const distributed = await incrementUpstashBucket(
+        upstashUrl,
+        upstashToken,
+        bucketKey,
+        options.windowMs
+      );
 
-    res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
-    res.setHeader('X-RateLimit-Reset', String(resetSec));
+      if (!distributed) {
+        return fallbackStore.increment(key);
+      }
 
-    if (history.length >= options.maxRequests) {
-      const oldest = history[0] ?? now;
-      const retryAfterSec = Math.max(1, Math.ceil((oldest + options.windowMs - now) / 1000));
-      res.setHeader('X-RateLimit-Remaining', '0');
-      res.setHeader('Retry-After', String(retryAfterSec));
+      return {
+        totalHits: distributed.count,
+        resetTime: new Date(now + distributed.ttlMs),
+      };
+    },
+    decrement: async (key: string): Promise<void> => {
+      await fallbackStore.decrement(key);
+    },
+    resetKey: async (key: string): Promise<void> => {
+      await fallbackStore.resetKey(key);
+    },
+    shutdown: () => {
+      fallbackStore.shutdown();
+    },
+  };
+
+  return rateLimit({
+    windowMs: options.windowMs,
+    limit: options.maxRequests,
+    standardHeaders: 'draft-7',
+    legacyHeaders: true,
+    store: distributedStore,
+    keyGenerator: (req) => {
+      const authReq = req as AuthenticatedRequest;
+      return options.keyExtractor
+        ? options.keyExtractor(authReq)
+        : authReq.ip || authReq.socket?.remoteAddress || 'unknown';
+    },
+    handler: (_req, res) => {
       res.status(429).json({
         error: 'Rate limit exceeded for this endpoint. Please wait briefly before retrying.',
       });
-      return;
-    }
-
-    history.push(now);
-    buckets.set(key, history);
-    res.setHeader(
-      'X-RateLimit-Remaining',
-      String(Math.max(0, options.maxRequests - history.length))
-    );
-    next();
-  };
-
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
-    const baseKey = options.keyExtractor
-      ? options.keyExtractor(req)
-      : req.ip || req.socket?.remoteAddress || 'unknown';
-    const memoryKey = `${prefix}:${baseKey}`;
-
-    const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
-    const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-
-    if (!upstashUrl || !upstashToken) {
-      applyInMemoryRateLimit(memoryKey, res, next);
-      return;
-    }
-
-    const now = Date.now();
-    const windowSlot = Math.floor(now / options.windowMs);
-    const bucketKey = `${memoryKey}:${windowSlot}`;
-
-    void incrementUpstashBucket(upstashUrl, upstashToken, bucketKey, options.windowMs).then(
-      (distributed) => {
-        if (!distributed) {
-          applyInMemoryRateLimit(memoryKey, res, next);
-          return;
-        }
-        const resetSec = Math.ceil((now + distributed.ttlMs) / 1000);
-        res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
-        res.setHeader('X-RateLimit-Reset', String(resetSec));
-
-        if (distributed.count > options.maxRequests) {
-          const retryAfterSec = Math.max(1, Math.ceil(distributed.ttlMs / 1000));
-          res.setHeader('X-RateLimit-Remaining', '0');
-          res.setHeader('Retry-After', String(retryAfterSec));
-          res.status(429).json({
-            error: 'Rate limit exceeded for this endpoint. Please wait briefly before retrying.',
-          });
-          return;
-        }
-
-        res.setHeader(
-          'X-RateLimit-Remaining',
-          String(Math.max(0, options.maxRequests - distributed.count))
-        );
-        next();
-      }
-    );
-  };
+    },
+    validate: false,
+  });
 }
 
 export function getAllowedOrigins(): string[] {

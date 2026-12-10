@@ -797,8 +797,11 @@ test('Gemini model configuration uses active supported model and ignores depreca
     process.env.GEMINI_MODEL = 'gemini-2.0-flash';
     assert.equal(getGeminiModel(), GEMINI_ACTIVE_MODEL);
 
-    process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
-    assert.equal(getGeminiModel(), 'gemini-3.5-flash-lite');
+    process.env.GEMINI_MODEL = 'gemini-4-hydrogen';
+    assert.equal(getGeminiModel(), GEMINI_ACTIVE_MODEL);
+
+    process.env.GEMINI_MODEL = 'gemini-2.5-flash-lite';
+    assert.equal(getGeminiModel(), 'gemini-2.5-flash-lite');
   } finally {
     if (prevModel === undefined) delete process.env.GEMINI_MODEL;
     else process.env.GEMINI_MODEL = prevModel;
@@ -814,6 +817,11 @@ test('Gemini model configuration uses active supported model and ignores depreca
     const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
     assert.equal(content.includes('gemini-1.5'), false, `Deprecated 1.5 ID found in ${relPath}`);
     assert.equal(content.includes('gemini-2.0'), false, `Deprecated 2.0 ID found in ${relPath}`);
+    assert.equal(
+      content.includes('gemini-4-hydrogen'),
+      false,
+      `Invalid gemini-4-hydrogen ID found in ${relPath}`
+    );
   }
 });
 

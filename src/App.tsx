@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -109,6 +109,9 @@ export default function App() {
   });
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const drawerCloseBtnRef = useRef<HTMLButtonElement>(null);
+  const wasMobileOpenRef = useRef(false);
 
   // Google Maps Case A Quota / Auth Failure Sticky Banner State
   const [quotaExceeded, setQuotaExceeded] = useState(false);
@@ -168,14 +171,20 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', handler);
   }, []);
 
-  // Keyboard Escape closes mobile drawer cleanly
+  // Keyboard Escape closes mobile drawer and restores trigger focus
   useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setMobileMenuOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (mobileMenuOpen) {
+      wasMobileOpenRef.current = true;
+      drawerCloseBtnRef.current?.focus();
+      const onKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') setMobileMenuOpen(false);
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    } else if (wasMobileOpenRef.current) {
+      wasMobileOpenRef.current = false;
+      mobileMenuBtnRef.current?.focus();
+    }
   }, [mobileMenuOpen]);
 
   const currentUid = user?.uid || DEMO_USER.uid;
@@ -763,10 +772,12 @@ export default function App() {
           <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-4 sticky top-0 z-20">
             <div className="flex items-center gap-3 min-w-0">
               <button
+                ref={mobileMenuBtnRef}
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100"
+                aria-expanded={mobileMenuOpen}
+                className="lg:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <Menu className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -784,7 +795,7 @@ export default function App() {
                   type="button"
                   onClick={() => void handleGoogleSignIn()}
                   disabled={isSigningIn}
-                  className="px-3 py-1.5 bg-blue-700 text-white text-xs font-semibold rounded-lg hover:bg-blue-800 whitespace-nowrap"
+                  className="px-3 py-1.5 bg-blue-700 text-white text-xs font-semibold rounded-lg hover:bg-blue-800 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
                   {isSigningIn ? 'Signing in...' : 'Sign In'}
                 </button>
@@ -793,7 +804,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveView('notifications')}
                 aria-label={`Notifications (${unreadCount} unread)`}
-                className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100"
+                className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <Bell className="w-4 h-4" aria-hidden="true" />
                 {unreadCount > 0 && (
@@ -813,16 +824,22 @@ export default function App() {
                 onClick={() => setMobileMenuOpen(false)}
                 aria-hidden="true"
               />
-              <aside className="relative bg-white w-72 max-w-full h-full flex flex-col z-10 p-4 space-y-4">
+              <aside
+                role="dialog"
+                aria-modal="true"
+                aria-label="Workspace navigation drawer"
+                className="relative bg-white w-72 max-w-full h-full flex flex-col z-10 p-4 space-y-4"
+              >
                 <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                   <span className="font-display font-bold text-sm text-slate-900">
                     The Lost &amp; Found Detective
                   </span>
                   <button
+                    ref={drawerCloseBtnRef}
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}
                     aria-label="Close navigation menu"
-                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                    className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <X className="w-5 h-5" aria-hidden="true" />
                   </button>
@@ -931,7 +948,11 @@ export default function App() {
             {activeView === 'map' && (
               <Suspense
                 fallback={
-                  <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600"
+                  >
                     Loading interactive campus map...
                   </div>
                 }
@@ -976,7 +997,11 @@ export default function App() {
             {activeView === 'admin' && (
               <Suspense
                 fallback={
-                  <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600"
+                  >
                     Loading admin analytics console...
                   </div>
                 }
