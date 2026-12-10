@@ -54,9 +54,15 @@ export function calculateLocationCompatibility(distanceMeters: number): number {
   return 5;
 }
 
-export function findNearestCampusZone(lat: number, lng: number): { zone: CampusZone; distanceMeters: number } {
+export function findNearestCampusZone(
+  lat: number,
+  lng: number
+): { zone: CampusZone; distanceMeters: number } {
   let bestZone = CAMPUS_ZONES[0];
-  let bestDistance = calculateDistanceMeters({ lat, lng }, { lat: bestZone.lat, lng: bestZone.lng });
+  let bestDistance = calculateDistanceMeters(
+    { lat, lng },
+    { lat: bestZone.lat, lng: bestZone.lng }
+  );
 
   for (let i = 1; i < CAMPUS_ZONES.length; i++) {
     const z = CAMPUS_ZONES[i];

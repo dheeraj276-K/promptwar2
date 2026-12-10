@@ -27,37 +27,44 @@ export function ReportDetailModal({
   onClose,
 }: ReportDetailModalProps) {
   const isAuthorizedPrivate = isAdmin || report.reporterId === currentUid;
-  const [privateDetails, setPrivateDetails] = useState<ReportPrivateDetails | null>(
-    isAuthorizedPrivate ? demoPrivateDetails || null : null
-  );
-  const [loadingPrivate, setLoadingPrivate] = useState(false);
+  const [fetchedPrivate, setFetchedPrivate] = useState<{
+    reportId: string;
+    details: ReportPrivateDetails | null;
+  } | null>(null);
 
   useEffect(() => {
+    if (!isAuthorizedPrivate || report.isDemo || !user) return;
     let active = true;
-    if (!isAuthorizedPrivate) {
-      setPrivateDetails(null);
-      return;
-    }
-    if (report.isDemo) {
-      setPrivateDetails(demoPrivateDetails || null);
-      return;
-    }
-    if (!user) return;
-    setLoadingPrivate(true);
     fetchReportPrivateDetails(report.type, report.id)
       .then((details) => {
-        if (active) setPrivateDetails(details);
+        if (active) setFetchedPrivate({ reportId: report.id, details });
       })
       .catch(() => {
-        if (active) setPrivateDetails(null);
-      })
-      .finally(() => {
-        if (active) setLoadingPrivate(false);
+        if (active) setFetchedPrivate({ reportId: report.id, details: null });
       });
     return () => {
       active = false;
     };
-  }, [report.id, report.type, report.isDemo, isAuthorizedPrivate, user, demoPrivateDetails]);
+  }, [report.id, report.type, report.isDemo, isAuthorizedPrivate, user]);
+
+  const loadingPrivate = Boolean(
+    isAuthorizedPrivate && !report.isDemo && user && fetchedPrivate?.reportId !== report.id
+  );
+  const privateDetails = !isAuthorizedPrivate
+    ? null
+    : report.isDemo
+      ? demoPrivateDetails || null
+      : fetchedPrivate?.reportId === report.id
+        ? fetchedPrivate.details
+        : null;
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   return (
     <div
@@ -69,12 +76,15 @@ export function ReportDetailModal({
       <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-5 my-8">
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
-            <div className="text-xs font-mono text-slate-500 tabular-nums">
+            <div className="text-xs font-mono text-slate-600 tabular-nums">
               {report.type.toUpperCase()} · {report.reportCode} · {report.category} · Status:{' '}
               {report.status}
               {report.isDemo ? ' · Demo Sample' : ''}
             </div>
-            <h3 id="report-detail-title" className="text-lg font-display font-semibold text-slate-900 mt-1">
+            <h3
+              id="report-detail-title"
+              className="text-lg font-display font-semibold text-slate-900 mt-1"
+            >
               {report.itemName}
             </h3>
           </div>
@@ -82,7 +92,7 @@ export function ReportDetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close report details"
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -100,27 +110,27 @@ export function ReportDetailModal({
             <p className="text-slate-700 leading-relaxed">{report.description}</p>
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
               <div>
-                <span className="text-slate-500">Campus Area:</span>{' '}
+                <span className="text-slate-600">Campus Area:</span>{' '}
                 <span className="font-medium text-slate-900 inline-flex items-center gap-1">
                   <MapPin className="w-3 h-3 text-blue-700" aria-hidden="true" />
                   {report.campusArea}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500">Reported Time:</span>{' '}
+                <span className="text-slate-600">Reported Time:</span>{' '}
                 <span className="font-mono tabular-nums text-slate-900">
                   {report.dateTime.replace('T', ' ')}
                 </span>
               </div>
               {report.primaryColor && (
                 <div>
-                  <span className="text-slate-500">Primary Color:</span>{' '}
+                  <span className="text-slate-600">Primary Color:</span>{' '}
                   <span className="text-slate-900">{report.primaryColor}</span>
                 </div>
               )}
               {report.brandOrModel && (
                 <div>
-                  <span className="text-slate-500">Brand / Model:</span>{' '}
+                  <span className="text-slate-600">Brand / Model:</span>{' '}
                   <span className="text-slate-900">{report.brandOrModel}</span>
                 </div>
               )}
@@ -135,7 +145,7 @@ export function ReportDetailModal({
                 <Sparkles className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                 Image Detective AI Analysis
               </span>
-              <span className="font-mono text-slate-500">
+              <span className="font-mono text-slate-600">
                 Quality: {report.aiMetadata.imageQuality}
               </span>
             </div>
@@ -146,12 +156,13 @@ export function ReportDetailModal({
                 {report.aiMetadata.distinguishingMarks.join(' · ')}
               </p>
             )}
-            {report.aiMetadata.uncertainPredictions && report.aiMetadata.uncertainPredictions.length > 0 && (
-              <p className="text-slate-500">
-                <strong>Uncertain predictions:</strong>{' '}
-                {report.aiMetadata.uncertainPredictions.join(' · ')}
-              </p>
-            )}
+            {report.aiMetadata.uncertainPredictions &&
+              report.aiMetadata.uncertainPredictions.length > 0 && (
+                <p className="text-slate-600">
+                  <strong>Uncertain predictions:</strong>{' '}
+                  {report.aiMetadata.uncertainPredictions.join(' · ')}
+                </p>
+              )}
           </div>
         )}
 
@@ -184,7 +195,7 @@ export function ReportDetailModal({
           </div>
         ) : (
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+            <ShieldAlert className="w-4 h-4 text-slate-600 shrink-0" aria-hidden="true" />
             <span>
               Hidden verification marks, contact details, and found storage locations are protected
               until ownership verification is approved.

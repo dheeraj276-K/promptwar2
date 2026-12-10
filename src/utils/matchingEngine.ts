@@ -20,8 +20,28 @@ export const DEFAULT_MATCHING_WEIGHTS: MatchingWeights = {
 };
 
 const STOP_WORDS = new Set([
-  'the', 'a', 'an', 'and', 'or', 'of', 'in', 'on', 'at', 'to', 'with', 'near',
-  'my', 'lost', 'found', 'item', 'was', 'is', 'it', 'around', 'left', 'inside',
+  'the',
+  'a',
+  'an',
+  'and',
+  'or',
+  'of',
+  'in',
+  'on',
+  'at',
+  'to',
+  'with',
+  'near',
+  'my',
+  'lost',
+  'found',
+  'item',
+  'was',
+  'is',
+  'it',
+  'around',
+  'left',
+  'inside',
 ]);
 
 export function tokenize(text: string): string[] {
@@ -99,7 +119,7 @@ export function evaluateDeterministicMatch(
   }
 
   // 2. Image / visual metadata similarity (30%)
-  let imageScore = 0;
+  let imageScore: number;
   const lostMeta = lost.aiMetadata;
   const foundMeta = found.aiMetadata;
   if (lostMeta && foundMeta) {
@@ -112,14 +132,18 @@ export function evaluateDeterministicMatch(
     ) {
       visualPts += 25;
     } else {
-      differences.push(`Visual object type differs (${lostMeta.objectType} vs ${foundMeta.objectType})`);
+      differences.push(
+        `Visual object type differs (${lostMeta.objectType} vs ${foundMeta.objectType})`
+      );
     }
 
     if (lostMeta.primaryColor.toLowerCase() === foundMeta.primaryColor.toLowerCase()) {
       visualPts += 35;
       matchingCharacteristics.push(`Primary color match: ${lostMeta.primaryColor}`);
     } else {
-      differences.push(`Primary color differs (${lostMeta.primaryColor} vs ${foundMeta.primaryColor})`);
+      differences.push(
+        `Primary color differs (${lostMeta.primaryColor} vs ${foundMeta.primaryColor})`
+      );
     }
 
     const markOverlap = jaccardSimilarity(
@@ -146,9 +170,16 @@ export function evaluateDeterministicMatch(
   }
 
   // 3. Description semantic/token similarity (20%)
-  const lostTokens = tokenize(`${lost.itemName} ${lost.description} ${lost.aiMetadata?.observedSummary ?? ''}`);
-  const foundTokens = tokenize(`${found.itemName} ${found.description} ${found.aiMetadata?.observedSummary ?? ''}`);
-  const descriptionScore = Math.min(100, Math.round(jaccardSimilarity(lostTokens, foundTokens) * 1.6));
+  const lostTokens = tokenize(
+    `${lost.itemName} ${lost.description} ${lost.aiMetadata?.observedSummary ?? ''}`
+  );
+  const foundTokens = tokenize(
+    `${found.itemName} ${found.description} ${found.aiMetadata?.observedSummary ?? ''}`
+  );
+  const descriptionScore = Math.min(
+    100,
+    Math.round(jaccardSimilarity(lostTokens, foundTokens) * 1.6)
+  );
   if (descriptionScore >= 40) {
     matchingCharacteristics.push('Overlapping item & description terminology');
   } else {
@@ -160,9 +191,15 @@ export function evaluateDeterministicMatch(
   const lostBrand = (lost.brandOrModel || lostMeta?.brandOrModel || '').toLowerCase().trim();
   const foundBrand = (found.brandOrModel || foundMeta?.brandOrModel || '').toLowerCase().trim();
   if (lostBrand && foundBrand && lostBrand !== 'unknown' && foundBrand !== 'unknown') {
-    if (lostBrand === foundBrand || lostBrand.includes(foundBrand) || foundBrand.includes(lostBrand)) {
+    if (
+      lostBrand === foundBrand ||
+      lostBrand.includes(foundBrand) ||
+      foundBrand.includes(lostBrand)
+    ) {
       distinguishingScore += 65;
-      matchingCharacteristics.push(`Brand/model match: ${lost.brandOrModel || lostMeta?.brandOrModel}`);
+      matchingCharacteristics.push(
+        `Brand/model match: ${lost.brandOrModel || lostMeta?.brandOrModel}`
+      );
     } else {
       differences.push(`Brand/model mismatch (${lostBrand} vs ${foundBrand})`);
     }
@@ -170,8 +207,14 @@ export function evaluateDeterministicMatch(
     distinguishingScore += 25;
   }
 
-  const lostMarksText = [...(lostMeta?.distinguishingMarks ?? []), ...(lostMeta?.visibleAccessories ?? [])].join(' ');
-  const foundMarksText = [...(foundMeta?.distinguishingMarks ?? []), ...(foundMeta?.visibleAccessories ?? [])].join(' ');
+  const lostMarksText = [
+    ...(lostMeta?.distinguishingMarks ?? []),
+    ...(lostMeta?.visibleAccessories ?? []),
+  ].join(' ');
+  const foundMarksText = [
+    ...(foundMeta?.distinguishingMarks ?? []),
+    ...(foundMeta?.visibleAccessories ?? []),
+  ].join(' ');
   const marksTokenScore = jaccardSimilarity(
     tokenize(`${lostMarksText} ${lost.description}`),
     tokenize(`${foundMarksText} ${found.description}`)
@@ -187,7 +230,9 @@ export function evaluateDeterministicMatch(
   if (distanceMeters <= 300) {
     matchingCharacteristics.push(`Reported within ${distanceMeters}m (${lost.campusArea})`);
   } else {
-    differences.push(`Reported ${distanceMeters}m apart (${lost.campusArea} vs ${found.campusArea})`);
+    differences.push(
+      `Reported ${distanceMeters}m apart (${lost.campusArea} vs ${found.campusArea})`
+    );
   }
 
   // 6. Time compatibility (10%)

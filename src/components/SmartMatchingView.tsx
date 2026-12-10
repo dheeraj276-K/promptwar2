@@ -94,7 +94,10 @@ export function SmartMatchingView({
     <section aria-labelledby="smart-matching-heading" className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 id="smart-matching-heading" className="text-2xl font-display font-semibold text-slate-900">
+          <h2
+            id="smart-matching-heading"
+            className="text-2xl font-display font-semibold text-slate-900"
+          >
             AI Smart Matching Engine
           </h2>
           <p className="text-sm text-slate-600 mt-1">
@@ -115,7 +118,11 @@ export function SmartMatchingView({
       </div>
 
       {scanNote && (
-        <div className="bg-blue-50 border border-blue-200 text-blue-900 rounded-xl px-4 py-3 text-sm" role="status">
+        <div
+          className="bg-blue-50 border border-blue-200 text-blue-900 rounded-xl px-4 py-3 text-sm"
+          role="status"
+          aria-live="polite"
+        >
           {scanNote}
         </div>
       )}
@@ -127,7 +134,7 @@ export function SmartMatchingView({
             <h3 className="text-sm font-semibold text-slate-900">
               Configurable Matching Weights (Initial Heuristic Model)
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               Adjust relative factor importance to inspect how candidate scores respond.
             </p>
           </div>
@@ -189,7 +196,7 @@ export function SmartMatchingView({
           <div className="text-sm font-medium text-slate-900">
             No matching pairs meet the current threshold
           </div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
+          <p className="text-xs text-slate-600 max-w-md mx-auto">
             Click &ldquo;Run Smart Match Scan&rdquo; above or lower the minimum score filter to
             inspect candidate comparisons.
           </p>
@@ -203,9 +210,10 @@ export function SmartMatchingView({
             >
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
                 <div className="space-y-1">
-                  <div className="text-xs text-slate-500 font-mono tabular-nums">
-                    {lost?.reportCode || match.lostReportId} ↔ {found?.reportCode || match.foundReportId} ·{' '}
-                    Distance: {formatDistance(match.distanceMeters)} · Status: {match.status}
+                  <div className="text-xs text-slate-600 font-mono tabular-nums">
+                    {lost?.reportCode || match.lostReportId} ↔{' '}
+                    {found?.reportCode || match.foundReportId} · Distance:{' '}
+                    {formatDistance(match.distanceMeters)} · Status: {match.status}
                   </div>
                   <h3 className="text-lg font-semibold text-slate-900">
                     {lost?.itemName || 'Lost Item'} ↔ {found?.itemName || 'Found Item'}
@@ -217,7 +225,7 @@ export function SmartMatchingView({
                     <div className="text-2xl font-display font-bold text-blue-700 font-mono tabular-nums">
                       {match.score}%
                     </div>
-                    <div className="text-xs text-slate-500 capitalize">
+                    <div className="text-xs text-slate-600 capitalize">
                       {match.confidence} confidence
                     </div>
                   </div>
@@ -247,9 +255,7 @@ export function SmartMatchingView({
                       <div className="text-sm font-medium text-slate-900 truncate">
                         {lost.itemName}
                       </div>
-                      <p className="text-xs text-slate-600 line-clamp-2 mt-1">
-                        {lost.description}
-                      </p>
+                      <p className="text-xs text-slate-600 line-clamp-2 mt-1">{lost.description}</p>
                     </div>
                   </div>
                 )}
@@ -314,7 +320,7 @@ export function SmartMatchingView({
                 <div>
                   <div className="font-semibold text-slate-800 mb-1">Observed Differences</div>
                   {match.differences.length === 0 ? (
-                    <p className="text-slate-500">No major conflicts flagged.</p>
+                    <p className="text-slate-600">No major conflicts flagged.</p>
                   ) : (
                     <ul className="list-disc pl-4 space-y-0.5 text-slate-600">
                       {match.differences.map((d, idx) => (

@@ -47,7 +47,10 @@ export async function ensureUserProfile(user: User): Promise<'student' | 'admin'
     if (!snap.exists()) {
       await setDoc(userRef, {
         uid: user.uid,
-        displayName: sanitizeText(user.displayName || user.email?.split('@')[0] || 'Campus User', 80),
+        displayName: sanitizeText(
+          user.displayName || user.email?.split('@')[0] || 'Campus User',
+          80
+        ),
         role: 'student',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -75,33 +78,31 @@ export async function uploadReportImage(
   compressedBase64: string,
   user: User
 ): Promise<string> {
-  const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  if (!user.emailVerified) {
+    throw new Error('Please verify your email address before uploading item photographs.');
+  }
+  const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64)}`;
+  const storageRef = ref(storage, `reports/${user.uid}/${safeName}`);
+  const binary = atob(compressedBase64);
+  if (binary.length === 0 || binary.length > 5 * 1024 * 1024) {
+    throw new Error('Compressed image must be between 1 byte and 5 MB.');
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
   try {
-    const storageRef = ref(storage, `reports/${user.uid}/${safeName}`);
-    const binary = atob(compressedBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    await uploadBytes(storageRef, bytes, { contentType: 'image/jpeg' });
-    return await getDownloadURL(storageRef);
-  } catch {
-    // Fallback to secure server-side upload endpoint when Firebase Storage rules are not initialized
-    const token = await user.getIdToken();
-    const res = await fetch('/api/uploads', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ imageBase64: compressedBase64 }),
+    await uploadBytes(storageRef, bytes, {
+      contentType: 'image/jpeg',
+      customMetadata: { uploaderUid: user.uid },
     });
-    if (!res.ok) {
-      const payload = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(payload.error || 'Image upload failed.');
-    }
-    const data = (await res.json()) as { url: string };
-    return data.url;
+    return await getDownloadURL(storageRef);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Firebase Storage upload failed.';
+    throw new Error(
+      `Unable to upload photograph to Firebase Storage (${message}). Ensure Firebase Storage is enabled and storage.rules are deployed.`,
+      { cause: err }
+    );
   }
 }
 
@@ -114,12 +115,18 @@ export async function createFirestoreReport(params: {
 }): Promise<ItemReport> {
   const colName = params.input.type === 'lost' ? 'lostReports' : 'foundReports';
   const reportCode = generateReportCode(params.input.type);
-  const approx = applyPublicLocationPrivacy(params.input.approximateLat, params.input.approximateLng);
+  const approx = applyPublicLocationPrivacy(
+    params.input.approximateLat,
+    params.input.approximateLng
+  );
 
   const publicPayload: Record<string, unknown> = {
     reportCode,
     reporterId: params.user.uid,
-    reporterName: sanitizeText(params.user.displayName || params.user.email?.split('@')[0] || 'Student', 80),
+    reporterName: sanitizeText(
+      params.user.displayName || params.user.email?.split('@')[0] || 'Student',
+      80
+    ),
     itemName: sanitizeText(params.input.itemName, 120),
     category: params.input.category,
     description: sanitizeText(params.input.description, 1200),
@@ -136,8 +143,10 @@ export async function createFirestoreReport(params: {
 
   if (params.imageUrl) publicPayload.imageUrl = sanitizeText(params.imageUrl, 500);
   if (params.imageHash) publicPayload.imageHash = sanitizeText(params.imageHash, 128);
-  if (params.input.primaryColor) publicPayload.primaryColor = sanitizeText(params.input.primaryColor, 40);
-  if (params.input.brandOrModel) publicPayload.brandOrModel = sanitizeText(params.input.brandOrModel, 80);
+  if (params.input.primaryColor)
+    publicPayload.primaryColor = sanitizeText(params.input.primaryColor, 40);
+  if (params.input.brandOrModel)
+    publicPayload.brandOrModel = sanitizeText(params.input.brandOrModel, 80);
   if (params.aiMetadata) {
     publicPayload.aiMetadata = {
       category: sanitizeText(params.aiMetadata.category, 60),
@@ -147,8 +156,12 @@ export async function createFirestoreReport(params: {
       shape: sanitizeText(params.aiMetadata.shape || '', 80),
       brandOrModel: sanitizeText(params.aiMetadata.brandOrModel || 'Unknown', 80),
       brandConfidence: params.aiMetadata.brandConfidence,
-      distinguishingMarks: (params.aiMetadata.distinguishingMarks || []).slice(0, 10).map((s) => sanitizeText(s, 120)),
-      visibleAccessories: (params.aiMetadata.visibleAccessories || []).slice(0, 10).map((s) => sanitizeText(s, 120)),
+      distinguishingMarks: (params.aiMetadata.distinguishingMarks || [])
+        .slice(0, 10)
+        .map((s) => sanitizeText(s, 120)),
+      visibleAccessories: (params.aiMetadata.visibleAccessories || [])
+        .slice(0, 10)
+        .map((s) => sanitizeText(s, 120)),
       imageQuality: params.aiMetadata.imageQuality,
       observedSummary: sanitizeText(params.aiMetadata.observedSummary, 400),
     };
@@ -286,7 +299,9 @@ export async function updateReportStatus(
   }
 }
 
-export async function saveMatchToFirestore(match: Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>): Promise<string> {
+export async function saveMatchToFirestore(
+  match: Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>
+): Promise<string> {
   try {
     const docRef = await addDoc(collection(db, 'matches'), {
       ...match,
@@ -376,7 +391,10 @@ export async function markNotificationRead(notificationId: string): Promise<void
   }
 }
 
-export async function fetchVerificationRequests(uid: string, isAdmin: boolean): Promise<VerificationRequest[]> {
+export async function fetchVerificationRequests(
+  uid: string,
+  isAdmin: boolean
+): Promise<VerificationRequest[]> {
   try {
     if (isAdmin) {
       const snap = await getDocs(query(collection(db, 'verificationRequests'), limit(60)));
@@ -388,8 +406,12 @@ export async function fetchVerificationRequests(uid: string, isAdmin: boolean): 
       }));
     }
     const [claimSnap, findSnap] = await Promise.all([
-      getDocs(query(collection(db, 'verificationRequests'), where('claimantId', '==', uid), limit(30))),
-      getDocs(query(collection(db, 'verificationRequests'), where('finderId', '==', uid), limit(30))),
+      getDocs(
+        query(collection(db, 'verificationRequests'), where('claimantId', '==', uid), limit(30))
+      ),
+      getDocs(
+        query(collection(db, 'verificationRequests'), where('finderId', '==', uid), limit(30))
+      ),
     ]);
     const map: Record<string, VerificationRequest> = {};
     for (const d of [...claimSnap.docs, ...findSnap.docs]) {
@@ -406,7 +428,10 @@ export async function fetchVerificationRequests(uid: string, isAdmin: boolean): 
   }
 }
 
-export async function fetchRecoveryRecords(uid: string, isAdmin: boolean): Promise<RecoveryRecord[]> {
+export async function fetchRecoveryRecords(
+  uid: string,
+  isAdmin: boolean
+): Promise<RecoveryRecord[]> {
   try {
     if (isAdmin) {
       const snap = await getDocs(query(collection(db, 'recoveryRecords'), limit(60)));

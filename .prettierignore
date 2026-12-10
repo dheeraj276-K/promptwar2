@@ -1,0 +1,8 @@
+dist
+node_modules
+.gmp_cache
+.playwright-cli
+.aistudio
+bun.lock
+firebase-applet-config.json
+*.rules

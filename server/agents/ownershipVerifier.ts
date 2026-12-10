@@ -1,6 +1,6 @@
 import { Type } from '@google/genai';
 import { sanitizeForPrompt } from '../../src/utils/validation';
-import { getGeminiClient, withExponentialBackoff } from '../geminiClient';
+import { getGeminiClient, getGeminiModel, withExponentialBackoff } from '../geminiClient';
 
 export interface AiVerificationEvaluation {
   semanticAlignmentScore: number;
@@ -16,9 +16,13 @@ export async function runOwnershipVerificationAgent(params: {
   brandOrModel?: string;
 }): Promise<AiVerificationEvaluation> {
   const ai = getGeminiClient();
+  const model = getGeminiModel();
 
   const qaLines = params.questions
-    .map((q, idx) => `Q${idx + 1}: ${q}\nA${idx + 1}: ${sanitizeForPrompt(params.answers[idx] || '', 400)}`)
+    .map(
+      (q, idx) =>
+        `Q${idx + 1}: ${q}\nA${idx + 1}: ${sanitizeForPrompt(params.answers[idx] || '', 400)}`
+    )
     .join('\n\n');
 
   const prompt = [
@@ -35,7 +39,7 @@ export async function runOwnershipVerificationAgent(params: {
 
   const response = await withExponentialBackoff(() =>
     ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model,
       contents: prompt,
       config: {
         systemInstruction:

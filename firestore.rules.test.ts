@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const rulesContent = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
-const blueprint = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8'));
+const blueprint = JSON.parse(
+  fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8')
+);
 
 test('firestore.rules contains global default-deny catch-all and rules_version 2', () => {
   assert.match(rulesContent, /rules_version = '2';/);
@@ -19,7 +21,17 @@ test('firestore.rules enforces email_verified and valid ID pattern', () => {
 test('firestore.rules enforces all collections defined in firebase-blueprint.json', () => {
   const requiredPaths = Object.keys(blueprint.firestore);
   assert.ok(requiredPaths.length >= 12);
-  for (const collectionKey of ['users', 'admins', 'lostReports', 'foundReports', 'matches', 'verificationRequests', 'notifications', 'recoveryRecords', 'auditLogs']) {
+  for (const collectionKey of [
+    'users',
+    'admins',
+    'lostReports',
+    'foundReports',
+    'matches',
+    'verificationRequests',
+    'notifications',
+    'recoveryRecords',
+    'auditLogs',
+  ]) {
     assert.match(rulesContent, new RegExp(`match /${collectionKey}/`));
   }
 });

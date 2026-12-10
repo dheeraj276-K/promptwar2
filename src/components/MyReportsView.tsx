@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Archive, Edit3, FileText, Search } from 'lucide-react';
 import {
   CAMPUS_ZONES,
@@ -55,6 +55,18 @@ export function MyReportsView({
 
   const [confirmArchive, setConfirmArchive] = useState<ItemReport | null>(null);
 
+  useEffect(() => {
+    if (!editingReport && !confirmArchive) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setEditingReport(null);
+        setConfirmArchive(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingReport, confirmArchive]);
+
   const myReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return reports
@@ -85,7 +97,8 @@ export function MyReportsView({
   };
 
   const handleSaveEdit = async () => {
-    if (!editingReport || editItemName.trim().length < 2 || editDescription.trim().length < 10) return;
+    if (!editingReport || editItemName.trim().length < 2 || editDescription.trim().length < 10)
+      return;
     setSavingEdit(true);
     try {
       await onEditReport(editingReport, {
@@ -106,7 +119,10 @@ export function MyReportsView({
     <section aria-labelledby="my-reports-heading" className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 id="my-reports-heading" className="text-2xl font-display font-semibold text-slate-900">
+          <h2
+            id="my-reports-heading"
+            className="text-2xl font-display font-semibold text-slate-900"
+          >
             My Reports
           </h2>
           <p className="text-sm text-slate-600 mt-1">
@@ -197,9 +213,7 @@ export function MyReportsView({
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
           <FileText className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
           <div className="text-sm font-medium text-slate-900">No personal reports found</div>
-          <p className="text-xs text-slate-500">
-            Submit a lost or found report to manage it here.
-          </p>
+          <p className="text-xs text-slate-600">Submit a lost or found report to manage it here.</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -217,9 +231,9 @@ export function MyReportsView({
                     className="w-16 h-16 rounded-lg object-cover shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="text-xs font-mono text-slate-500 tabular-nums">
-                      {report.type.toUpperCase()} · {report.reportCode} · {report.category} · Status:{' '}
-                      <strong className="text-slate-800">{report.status}</strong>
+                    <div className="text-xs font-mono text-slate-600 tabular-nums">
+                      {report.type.toUpperCase()} · {report.reportCode} · {report.category} ·
+                      Status: <strong className="text-slate-800">{report.status}</strong>
                     </div>
                     <h3 className="text-base font-semibold text-slate-900 truncate mt-0.5">
                       {report.itemName}
@@ -298,12 +312,18 @@ export function MyReportsView({
           aria-labelledby="edit-report-title"
         >
           <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4">
-            <h3 id="edit-report-title" className="text-lg font-display font-semibold text-slate-900">
+            <h3
+              id="edit-report-title"
+              className="text-lg font-display font-semibold text-slate-900"
+            >
               Edit Report ({editingReport.reportCode})
             </h3>
             <div className="space-y-3">
               <div>
-                <label htmlFor="edit-item-name" className="block text-xs font-medium text-slate-700 mb-1">
+                <label
+                  htmlFor="edit-item-name"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
                   Item Name
                 </label>
                 <input
@@ -316,7 +336,10 @@ export function MyReportsView({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="edit-cat" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="edit-cat"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
                     Category
                   </label>
                   <select
@@ -333,7 +356,10 @@ export function MyReportsView({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="edit-area" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="edit-area"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
                     Campus Area
                   </label>
                   <select
@@ -352,7 +378,10 @@ export function MyReportsView({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="edit-color" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="edit-color"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
                     Primary Color
                   </label>
                   <input
@@ -364,7 +393,10 @@ export function MyReportsView({
                   />
                 </div>
                 <div>
-                  <label htmlFor="edit-brand" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="edit-brand"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
                     Brand / Model
                   </label>
                   <input
@@ -377,7 +409,10 @@ export function MyReportsView({
                 </div>
               </div>
               <div>
-                <label htmlFor="edit-desc" className="block text-xs font-medium text-slate-700 mb-1">
+                <label
+                  htmlFor="edit-desc"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
                   Description (minimum 10 characters)
                 </label>
                 <textarea
@@ -399,7 +434,9 @@ export function MyReportsView({
               </button>
               <button
                 type="button"
-                disabled={savingEdit || editItemName.trim().length < 2 || editDescription.trim().length < 10}
+                disabled={
+                  savingEdit || editItemName.trim().length < 2 || editDescription.trim().length < 10
+                }
                 onClick={() => void handleSaveEdit()}
                 className="px-4 py-2 bg-blue-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
               >

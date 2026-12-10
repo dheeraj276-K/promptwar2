@@ -28,10 +28,14 @@ export interface ValidationResult {
   errors: Record<string, string>;
 }
 
-const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-
 export function sanitizeText(value: string, maxLen: number): string {
-  return value.replace(CONTROL_CHARS_RE, '').trim().slice(0, maxLen);
+  const cleaned = Array.from(value)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return (code >= 32 && code !== 127) || code === 9 || code === 10 || code === 13;
+    })
+    .join('');
+  return cleaned.trim().slice(0, maxLen);
 }
 
 export function sanitizeForPrompt(value: string, maxLen = 800): string {
@@ -91,11 +95,14 @@ export function validateReportInput(input: ReportFormInput): ValidationResult {
     errors.hiddenCharacteristics = `Hidden verification characteristic must be 4–${FIELD_LIMITS.hiddenCharacteristicsMax} characters (kept private for ownership checks).`;
   }
 
-  if (input.type === 'found' && (input.storageLocation?.trim().length ?? 0) > FIELD_LIMITS.storageLocationMax) {
+  if (
+    input.type === 'found' &&
+    (input.storageLocation?.trim().length ?? 0) > FIELD_LIMITS.storageLocationMax
+  ) {
     errors.storageLocation = `Storage location cannot exceed ${FIELD_LIMITS.storageLocationMax} characters.`;
   }
 
-  if (input.contactPreference !== 'in_app' && !(input.contactValue?.trim())) {
+  if (input.contactPreference !== 'in_app' && !input.contactValue?.trim()) {
     errors.contactValue = 'Provide contact details for your selected contact preference.';
   }
 
@@ -126,13 +133,24 @@ export function validateImageFileMeta(file: { type: string; size: number; name?:
 export function generateReportCode(type: ReportType): string {
   const prefix = type === 'lost' ? 'LST' : 'FND';
   const timePart = Date.now().toString(36).toUpperCase().slice(-5);
-  const randPart = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4).padEnd(4, 'X');
+  const randPart = Math.random()
+    .toString(36)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 4)
+    .padEnd(4, 'X');
   return `${prefix}-${timePart}-${randPart}`;
 }
 
 export function isDuplicateReportSubmission(
   candidate: { itemName: string; category: string; campusArea: string; type: ReportType },
-  existing: Array<{ itemName: string; category: string; campusArea: string; type: ReportType; createdAtMs: number }>,
+  existing: Array<{
+    itemName: string;
+    category: string;
+    campusArea: string;
+    type: ReportType;
+    createdAtMs: number;
+  }>,
   nowMs = Date.now(),
   windowMs = 15 * 60 * 1000
 ): boolean {

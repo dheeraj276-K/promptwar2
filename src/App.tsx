@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
@@ -62,12 +62,21 @@ import { LandingPage } from './components/LandingPage';
 import { DashboardView } from './components/DashboardView';
 import { ReportForm } from './components/ReportForm';
 import { SmartMatchingView } from './components/SmartMatchingView';
-import { MapExplorer } from './components/MapExplorer';
 import { NotificationsView } from './components/NotificationsView';
 import { MyReportsView } from './components/MyReportsView';
-import { AdminDashboardView } from './components/AdminDashboardView';
-import { VerificationModal } from './components/VerificationModal';
-import { ReportDetailModal } from './components/ReportDetailModal';
+
+const MapExplorer = lazy(() =>
+  import('./components/MapExplorer').then((mod) => ({ default: mod.MapExplorer }))
+);
+const AdminDashboardView = lazy(() =>
+  import('./components/AdminDashboardView').then((mod) => ({ default: mod.AdminDashboardView }))
+);
+const VerificationModal = lazy(() =>
+  import('./components/VerificationModal').then((mod) => ({ default: mod.VerificationModal }))
+);
+const ReportDetailModal = lazy(() =>
+  import('./components/ReportDetailModal').then((mod) => ({ default: mod.ReportDetailModal }))
+);
 
 type ActiveView =
   | 'landing'
@@ -151,34 +160,47 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', handler);
   }, []);
 
-  // Load live Firestore workspace data when authenticated
-  const hydrateLiveData = useCallback(async (firebaseUser: User, role: 'student' | 'admin') => {
-    try {
-      const isAdmin = role === 'admin';
-      const [liveLost, liveFound, liveMatches, liveNotifs, liveVerifs, liveRecs, liveAudits] =
-        await Promise.all([
-          fetchCampusReports('lost'),
-          fetchCampusReports('found'),
-          fetchUserMatches(firebaseUser.uid, isAdmin),
-          fetchUserNotifications(firebaseUser.uid),
-          fetchVerificationRequests(firebaseUser.uid, isAdmin),
-          fetchRecoveryRecords(firebaseUser.uid, isAdmin),
-          isAdmin ? fetchAuditLogs() : Promise.resolve([]),
-        ]);
+  // Keyboard Escape closes mobile drawer cleanly
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
-      setLostReports(liveLost);
-      setFoundReports(liveFound);
-      setMatches(liveMatches);
-      setNotifications(liveNotifs);
-      setVerifications(liveVerifs);
-      setRecoveries(liveRecs);
-      setAuditLogs(liveAudits);
-    } catch (err) {
-      showToast(
-        err instanceof Error ? 'Loaded workspace with partial sync.' : 'Failed to sync Firestore.'
-      );
-    }
-  }, [showToast]);
+  // Load live Firestore workspace data when authenticated
+  const hydrateLiveData = useCallback(
+    async (firebaseUser: User, role: 'student' | 'admin') => {
+      try {
+        const isAdmin = role === 'admin';
+        const [liveLost, liveFound, liveMatches, liveNotifs, liveVerifs, liveRecs, liveAudits] =
+          await Promise.all([
+            fetchCampusReports('lost'),
+            fetchCampusReports('found'),
+            fetchUserMatches(firebaseUser.uid, isAdmin),
+            fetchUserNotifications(firebaseUser.uid),
+            fetchVerificationRequests(firebaseUser.uid, isAdmin),
+            fetchRecoveryRecords(firebaseUser.uid, isAdmin),
+            isAdmin ? fetchAuditLogs() : Promise.resolve([]),
+          ]);
+
+        setLostReports(liveLost);
+        setFoundReports(liveFound);
+        setMatches(liveMatches);
+        setNotifications(liveNotifs);
+        setVerifications(liveVerifs);
+        setRecoveries(liveRecs);
+        setAuditLogs(liveAudits);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? 'Loaded workspace with partial sync.' : 'Failed to sync Firestore.'
+        );
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -295,7 +317,9 @@ export default function App() {
 
     // Automatically scan for immediate candidate matches
     const counterparts = createdReport.type === 'lost' ? foundReports : lostReports;
-    for (const candidate of counterparts.filter((c) => c.status === 'open' || c.status === 'matched')) {
+    for (const candidate of counterparts.filter(
+      (c) => c.status === 'open' || c.status === 'matched'
+    )) {
       const lost = createdReport.type === 'lost' ? createdReport : candidate;
       const found = createdReport.type === 'found' ? createdReport : candidate;
       const evalResult = evaluateDeterministicMatch(lost, found);
@@ -343,10 +367,7 @@ export default function App() {
           if (user) {
             notifId = await createNotificationInFirestore(notifDraft);
           }
-          setNotifications((prev) => [
-            { ...notifDraft, id: notifId },
-            ...prev,
-          ]);
+          setNotifications((prev) => [{ ...notifDraft, id: notifId }, ...prev]);
         }
         break;
       }
@@ -358,7 +379,9 @@ export default function App() {
   // Multi-Agent Smart Match Scan Handler
   const handleRunSmartScan = async (weights: MatchingWeights) => {
     const openLost = lostReports.filter((r) => r.status !== 'archived' && r.status !== 'recovered');
-    const openFound = foundReports.filter((r) => r.status !== 'archived' && r.status !== 'recovered');
+    const openFound = foundReports.filter(
+      (r) => r.status !== 'archived' && r.status !== 'recovered'
+    );
     const existingKeys = new Set(matches.map((m) => `${m.lostReportId}:${m.foundReportId}`));
     const newlyFoundMatches: MatchRecord[] = [];
     const newNotifications: NotificationRecord[] = [];
@@ -399,7 +422,8 @@ export default function App() {
               if (typeof data.score === 'number') finalScore = data.score;
               if (data.confidence) confidence = data.confidence;
               if (data.aiExplanation) explanation = data.aiExplanation;
-              if (data.matchingCharacteristics?.length) matchingTraits = data.matchingCharacteristics;
+              if (data.matchingCharacteristics?.length)
+                matchingTraits = data.matchingCharacteristics;
               if (data.differences?.length) differences = data.differences;
             }
           } catch {
@@ -502,9 +526,7 @@ export default function App() {
     }
 
     const patch = (list: ItemReport[]) =>
-      list.map((r) =>
-        r.id === report.id ? { ...r, ...updates, updatedAtMs: Date.now() } : r
-      );
+      list.map((r) => (r.id === report.id ? { ...r, ...updates, updatedAtMs: Date.now() } : r));
     if (report.type === 'lost') setLostReports(patch);
     else setFoundReports(patch);
     showToast(`Report ${report.reportCode} updated.`);
@@ -759,6 +781,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-blue-700 focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {quotaBanner}
 
       <div className="flex-1 flex">
@@ -773,7 +801,7 @@ export default function App() {
               <div className="text-sm font-display font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
                 The Lost &amp; Found Detective
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">Find What Matters</div>
+              <div className="text-xs text-slate-600 mt-0.5">Find What Matters</div>
             </button>
           </div>
 
@@ -785,6 +813,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => setActiveView(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                     isActive
@@ -812,7 +841,7 @@ export default function App() {
                 <div className="font-medium text-slate-900 truncate">
                   {user.displayName || user.email}
                 </div>
-                <div className="text-slate-500 capitalize">Role: {userRole}</div>
+                <div className="text-slate-600 capitalize">Role: {userRole}</div>
                 <button
                   type="button"
                   onClick={() => void handleSignOut()}
@@ -825,9 +854,9 @@ export default function App() {
             ) : (
               <div className="space-y-2">
                 <div className="font-medium text-slate-900">Campus Demo Sandbox</div>
-                <p className="text-slate-500 leading-relaxed">
-                  Local sample data active. Sign in with Google for persistent Firebase storage &amp;
-                  live Gemini AI scans.
+                <p className="text-slate-600 leading-relaxed">
+                  Local sample data active. Sign in with Google for persistent Firebase storage
+                  &amp; live Gemini AI scans.
                 </p>
                 <button
                   type="button"
@@ -864,7 +893,10 @@ export default function App() {
                 <Menu className="w-5 h-5" aria-hidden="true" />
               </button>
               <span className="text-sm font-medium text-slate-600 truncate">
-                Workspace / <strong className="text-slate-900">{navItems.find((n) => n.id === activeView)?.label}</strong>
+                Workspace /{' '}
+                <strong className="text-slate-900">
+                  {navItems.find((n) => n.id === activeView)?.label}
+                </strong>
               </span>
             </div>
 
@@ -917,19 +949,21 @@ export default function App() {
                     <X className="w-5 h-5" aria-hidden="true" />
                   </button>
                 </div>
-                <nav className="space-y-1 flex-1">
+                <nav aria-label="Mobile workspace navigation" className="space-y-1 flex-1">
                   {navItems.map((item) => {
                     const Icon = item.icon;
+                    const isActive = activeView === item.id;
                     return (
                       <button
                         key={item.id}
                         type="button"
+                        aria-current={isActive ? 'page' : undefined}
                         onClick={() => {
                           setActiveView(item.id);
                           setMobileMenuOpen(false);
                         }}
                         className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium ${
-                          activeView === item.id ? 'bg-blue-50 text-blue-800' : 'text-slate-700'
+                          isActive ? 'bg-blue-50 text-blue-800' : 'text-slate-700'
                         }`}
                       >
                         <span className="flex items-center gap-2.5">
@@ -948,10 +982,15 @@ export default function App() {
           )}
 
           {/* Active Page Content */}
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto focus:outline-none"
+          >
             {toastMessage && (
               <div
                 role="status"
+                aria-live="polite"
                 className="mb-5 bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl flex items-center justify-between gap-4"
               >
                 <span>{toastMessage}</span>
@@ -1012,13 +1051,22 @@ export default function App() {
             )}
 
             {activeView === 'map' && (
-              <MapExplorer
-                lostReports={lostReports}
-                foundReports={foundReports}
-                matches={matches}
-                onSelectReport={setSelectedReport}
-                quotaExceeded={quotaExceeded}
-              />
+              <Suspense
+                fallback={
+                  <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600">
+                    Loading interactive campus map...
+                  </div>
+                }
+              >
+                <MapExplorer
+                  user={user}
+                  lostReports={lostReports}
+                  foundReports={foundReports}
+                  matches={matches}
+                  onSelectReport={setSelectedReport}
+                  quotaExceeded={quotaExceeded}
+                />
+              </Suspense>
             )}
 
             {activeView === 'notifications' && (
@@ -1048,21 +1096,29 @@ export default function App() {
             )}
 
             {activeView === 'admin' && (
-              <AdminDashboardView
-                user={user}
-                isAdmin={userRole === 'admin'}
-                demoAdminActive={demoAdminActive}
-                onToggleDemoAdmin={() => setDemoAdminActive((v) => !v)}
-                lostReports={lostReports}
-                foundReports={foundReports}
-                matches={matches}
-                verifications={verifications}
-                recoveries={recoveries}
-                auditLogs={auditLogs}
-                onSelectReport={setSelectedReport}
-                onUpdateReportStatus={handleUpdateReportStatus}
-                onOpenVerificationMatch={setVerificationMatch}
-              />
+              <Suspense
+                fallback={
+                  <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-600">
+                    Loading admin analytics console...
+                  </div>
+                }
+              >
+                <AdminDashboardView
+                  user={user}
+                  isAdmin={userRole === 'admin'}
+                  demoAdminActive={demoAdminActive}
+                  onToggleDemoAdmin={() => setDemoAdminActive((v) => !v)}
+                  lostReports={lostReports}
+                  foundReports={foundReports}
+                  matches={matches}
+                  verifications={verifications}
+                  recoveries={recoveries}
+                  auditLogs={auditLogs}
+                  onSelectReport={setSelectedReport}
+                  onUpdateReportStatus={handleUpdateReportStatus}
+                  onOpenVerificationMatch={setVerificationMatch}
+                />
+              </Suspense>
             )}
           </main>
         </div>
@@ -1070,38 +1126,42 @@ export default function App() {
 
       {/* Report Detail Modal */}
       {selectedReport && (
-        <ReportDetailModal
-          report={selectedReport}
-          user={user}
-          currentUid={currentUid}
-          isAdmin={isAdminEffective}
-          demoPrivateDetails={demoPrivateMap[selectedReport.id] || null}
-          relatedMatch={matches.find(
-            (m) =>
-              (m.lostReportId === selectedReport.id || m.foundReportId === selectedReport.id) &&
-              m.status !== 'rejected'
-          )}
-          onOpenMatchVerification={(m) => setVerificationMatch(m)}
-          onClose={() => setSelectedReport(null)}
-        />
+        <Suspense fallback={null}>
+          <ReportDetailModal
+            report={selectedReport}
+            user={user}
+            currentUid={currentUid}
+            isAdmin={isAdminEffective}
+            demoPrivateDetails={demoPrivateMap[selectedReport.id] || null}
+            relatedMatch={matches.find(
+              (m) =>
+                (m.lostReportId === selectedReport.id || m.foundReportId === selectedReport.id) &&
+                m.status !== 'rejected'
+            )}
+            onOpenMatchVerification={(m) => setVerificationMatch(m)}
+            onClose={() => setSelectedReport(null)}
+          />
+        </Suspense>
       )}
 
       {/* Ownership Verification & Handover Modal */}
       {verificationMatch && (
-        <VerificationModal
-          match={verificationMatch}
-          lostReport={verifLost}
-          foundReport={verifFound}
-          foundPrivate={verifFound ? demoPrivateMap[verifFound.id] || null : null}
-          existingVerification={activeVerification}
-          existingRecovery={activeRecovery}
-          user={user}
-          isAdmin={isAdminEffective}
-          onSubmitVerification={handleSubmitVerification}
-          onAdminDecision={handleAdminDecision}
-          onUpdateRecovery={handleUpdateRecovery}
-          onClose={() => setVerificationMatch(null)}
-        />
+        <Suspense fallback={null}>
+          <VerificationModal
+            match={verificationMatch}
+            lostReport={verifLost}
+            foundReport={verifFound}
+            foundPrivate={verifFound ? demoPrivateMap[verifFound.id] || null : null}
+            existingVerification={activeVerification}
+            existingRecovery={activeRecovery}
+            user={user}
+            isAdmin={isAdminEffective}
+            onSubmitVerification={handleSubmitVerification}
+            onAdminDecision={handleAdminDecision}
+            onUpdateRecovery={handleUpdateRecovery}
+            onClose={() => setVerificationMatch(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

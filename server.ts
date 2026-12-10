@@ -4,14 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { createApiRouter } from './server/app';
+import { createHelmetMiddleware } from './server/security';
 
 const PORT = Number(process.env.PORT) || 3000;
 
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '7mb' }));
+  app.use(createHelmetMiddleware());
 
+  // API router manages its own strict CORS, rate limiting, and per-route payload size limits
   app.use('/api', createApiRouter());
 
   if (process.env.NODE_ENV !== 'production') {

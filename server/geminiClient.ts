@@ -1,6 +1,22 @@
 import { GoogleGenAI } from '@google/genai';
 
+export const GEMINI_ACTIVE_MODEL = 'gemini-4-hydrogen' as const;
+
+export const SUPPORTED_GEMINI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-4-neon',
+] as const;
+
 let cachedClient: GoogleGenAI | null = null;
+
+export function getGeminiModel(): string {
+  const configured = process.env.GEMINI_MODEL?.trim();
+  if (configured && (SUPPORTED_GEMINI_MODELS as readonly string[]).includes(configured)) {
+    return configured;
+  }
+  return GEMINI_ACTIVE_MODEL;
+}
 
 export function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;

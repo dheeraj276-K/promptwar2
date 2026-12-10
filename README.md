@@ -1,137 +1,171 @@
 # The Lost & Found Detective
 
-**Tagline:** *Find What Matters. Recover What Belongs.*
+**Tagline:** _Find What Matters. Recover What Belongs._
 
-An intelligent, security-hardened campus lost-and-found recovery platform powered by Google Gemini multimodal analysis, multi-agent semantic & spatial matching, Google Maps Platform, and Firebase Authentication & Cloud Firestore.
-
----
-
-## 1. Problem Statement & Solution Overview
-
-Campus communities lose hundreds of personal belongings each semester across libraries, engineering labs, dining halls, and auditoriums. Manual spreadsheets and unverified public message boards cause two core problems:
-1. **Low Match Discovery:** Lost and found descriptions rarely use identical phrasing, making simple keyword search ineffective.
-2. **Fraudulent Claims & Privacy Exposure:** Publicly posting exact serial numbers, locker locations, or private contents invites bad-faith claims and exposes student data.
-
-**The Lost & Found Detective** solves both challenges through:
-- **Six-Agent Collaboration:** Multimodal image understanding, semantic text/attribute matching, Haversine campus proximity intelligence, isolated ownership verification, deduplicated alerts, and recovery handover coordination.
-- **Privacy-First Architecture:** Private verification traits, contact channels, and found storage locations are stored in isolated Firestore subcollections readable only by the report creator or verified Campus Safety administrators.
-- **Human-in-the-Loop Governance:** AI ranks candidate pairs and evaluates verification answers, but only an authorized Campus Safety administrator can approve a claim and issue a handover code.
+An intelligent, security-hardened AI-powered campus Lost & Found recovery platform built with React, TypeScript, Tailwind CSS, Express / Vercel Serverless APIs, Google Gemini multimodal models, Google Maps Platform, and Firebase Authentication, Cloud Firestore & Firebase Storage.
 
 ---
 
-## 2. Core Features
+## 1. Problem Statement & Solution
 
-- **Landing Page & Workspace Navigation:** Clean campus-oriented UX with direct access to the interactive Demo Sandbox or live Google Sign-In workspace.
-- **Lost & Found Reporting Workflows:** Client-side image compression, SHA-256 deduplication hash, magic-byte validation, file size/type checks, unique reference IDs (`LST-*` / `FND-*`), duplicate submission prevention, and inline error feedback.
-- **Gemini Multimodal Image Intelligence:** Extracts structured JSON attributes (`category`, `objectType`, `primaryColor`, `secondaryColor`, `brandOrModel`, `brandConfidence`, `distinguishingMarks`, `visibleAccessories`, `imageQuality`, `observedSummary`, `uncertainPredictions`, `privacyRedactionWarning`) without inventing unseen details.
-- **AI Smart Matching Engine:** Combines configurable deterministic weights (image, description, category, traits, campus proximity, timeline) with server-side Gemini semantic comparison and transparent score breakdowns.
-- **Interactive Google Maps Explorer:** Color-coded `AdvancedMarker` pins (Lost = Orange, Found = Green, Potential Match = Blue, Recovered = Grey), category & status filters, campus building quick-jumps, browser Geolocation (with graceful permission denial fallback), and an accessible Directory List toggle.
-- **Ownership Verification & Recovery Coordinator:** Dynamic challenge questions derived from isolated intake notes, suspicious/borderline flagging, admin review queue, single-use handover codes, and dual-party confirmation.
-- **My Reports, Notifications Center & Admin Analytics:** Full report editing and archiving, deduplicated alert inbox, moderation controls, real database-derived analytics (separating live vs. demo counts), and an audit trail.
+University campuses process hundreds of lost and found items every semester across libraries, engineering labs, dining plazas, auditoriums, and recreation centers. Traditional spreadsheets and public bulletin boards fail in two critical ways:
 
----
+1. **Low Match Discovery:** Item descriptions written by losers and finders rarely share exact keywords, causing valid matches to go unnoticed.
+2. **Fraudulent Claims & Privacy Exposure:** Posting serial numbers, locker locations, or private contents publicly invites bad-faith claims and exposes student contact information.
 
-## 3. Multi-Agent Architecture
+**The Lost & Found Detective** solves both problems by pairing a **Six-Agent Investigation Pipeline** with **Privacy-First Data Isolation** and **Human-in-the-Loop Governance**:
 
-| Agent | Module | Responsibility |
-| --- | --- | --- |
-| **1. Image Detective Agent** | `server/agents/imageDetective.ts` | Validates magic bytes, caches by SHA-256 hash, runs Gemini multimodal structured schema extraction, and flags privacy risks. |
-| **2. Semantic Matching Agent** | `src/utils/matchingEngine.ts`, `server/agents/semanticMatcher.ts` | Evaluates 6-factor weighted deterministic compatibility and blends with Gemini semantic reasoning (`70% deterministic / 30% semantic`). |
-| **3. Location Intelligence Agent** | `src/utils/locationIntelligence.ts` | Computes Haversine walking distances, assigns campus proximity scores, and snaps public coordinates to a ~11m privacy grid. |
-| **4. Ownership Verification Agent** | `src/utils/verificationEngine.ts`, `server/agents/ownershipVerifier.ts` | Builds item-specific questions, evaluates answers deterministically + via Gemini, and routes borderline/suspicious claims to manual review. |
-| **5. Notification Agent** | `src/utils/notificationEngine.ts` | Generates structured match/verification/handover alerts protected by `dedupeKey` checks. |
-| **6. Recovery Coordinator Agent** | `src/utils/recoveryCoordinator.ts` | Issues single-use handover codes on admin approval and enforces dual-party or admin completion before closing reports as `recovered`. |
+- AI assists visual analysis, semantic matching, and answer evaluation, while private verification clues, contact preferences, and storage locations remain locked inside isolated Firestore `/private/details` subcollections.
+- Only verified Campus Safety administrators can approve claims, issue single-use handover codes, and authorize item release alongside dual-party confirmation.
 
 ---
 
-## 4. Tech Stack
+## 2. Requirement-to-Feature Mapping
 
-- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons, `@vis.gl/react-google-maps`
-- **Backend:** Node.js, Express 4 (`server.ts`, `server/app.ts`)
-- **AI SDK:** `@google/genai` (server-side only, `gemini-4-hydrogen`)
-- **Auth & Persistence:** Firebase Authentication (Google Sign-In), Cloud Firestore (with strict security rules), Firebase Storage (with authenticated `/api/uploads` fallback)
-- **Testing:** Node built-in test runner via `tsx --test`, ESLint Firestore security rules audit (`@firebase/eslint-plugin-security-rules`)
+| Problem / Evaluation Requirement      | Implemented Feature & Module                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Multimodal Image Understanding**    | `server/agents/imageDetective.ts` + `src/components/ReportForm.tsx` — Client-side JPEG compression & SHA-256 hashing, server-side magic-byte check, and structured Gemini schema extraction (`category`, `primaryColor`, `brandOrModel`, `distinguishingMarks`, `privacyRedactionWarning`).                                                                     |
+| **Lost & Found Intake Workflows**     | `src/components/ReportForm.tsx` + `src/utils/validation.ts` — Full Lost and Found workflows with inline validation, duplicate-submission prevention, unique report codes (`LST-*` / `FND-*`), and campus zone coordinate quantization.                                                                                                                          |
+| **Intelligent Multi-Agent Matching**  | `src/utils/matchingEngine.ts` + `server/agents/semanticMatcher.ts` — Tunable 6-factor deterministic weighting (visual, description, category, traits, Haversine distance, timeline) blended with cached Gemini semantic analysis.                                                                                                                               |
+| **Campus Geolocation & Mapping**      | `src/components/MapExplorer.tsx` + `src/components/LocationPicker.tsx` + `src/utils/locationIntelligence.ts` — Lazy-loaded `@vis.gl/react-google-maps` `AdvancedMarker` pins (Lost=Orange, Found=Green, Match=Blue, Recovered=Grey), Haversine proximity strip, browser geolocation with fallback, and paginated WCAG Directory List view.                      |
+| **Ownership Verification & Handover** | `src/components/VerificationModal.tsx` + `src/utils/verificationEngine.ts` + `server/agents/ownershipVerifier.ts` + `src/utils/recoveryCoordinator.ts` — Item-specific challenge questions without revealing hidden answers, prompt-injection defense, suspicious answer flagging, admin approval queue, handover code generation, and dual-party confirmation. |
+| **Notifications & My Reports**        | `src/components/NotificationsView.tsx` + `src/components/MyReportsView.tsx` + `src/utils/notificationEngine.ts` — Deduplicated alert inbox with pagination, read-state tracking, report editing, and archiving confirmation dialogs.                                                                                                                            |
+| **Admin Console & Analytics**         | `src/components/AdminDashboardView.tsx` + `src/utils/analyticsEngine.ts` — Role-gated moderation queue (paginated), verification approval queue, audit trail (paginated), and real vs. demo metrics separated cleanly.                                                                                                                                          |
+| **API & Infrastructure Security**     | `server/security.ts`, `server/app.ts`, `firestore.rules`, `storage.rules` — Helmet headers, strict CORS allowlist, sliding-window rate limiting, Firebase JWT verification, prototype pollution rejection, per-route body limits, and Firebase Storage image uploads.                                                                                           |
 
 ---
 
-## 5. Setup & Installation
+## 3. Architecture & Six-Agent Pipeline
+
+```text
+┌───────────────────────────────────────────────────────────────────────────┐
+│ React 19 + TypeScript + Tailwind CSS v4 (Vite SPA, Lazy-Loaded Routes)    │
+│  ├─ Landing / Workspace / Report Forms / Smart Matching / My Reports      │
+│  ├─ Lazy-Loaded Google Maps (@vis.gl/react-google-maps) & Admin Console   │
+│  └─ Firebase Auth (Google Sign-In) + Cloud Firestore + Firebase Storage   │
+└───────────────┬───────────────────────────────────────────┬───────────────┘
+                │ Bearer Firebase ID Token                  │ Security Rules
+                ▼                                           ▼
+┌───────────────────────────────────────────┐   ┌───────────────────────────┐
+│ Express API (server.ts & Vercel /api)     │   │ Firebase Cloud Backend    │
+│  ├─ Helmet + Strict CORS + Rate Limiters  │   │  ├─ firestore.rules       │
+│  ├─ Firebase RS256 Token Verification     │   │  ├─ storage.rules         │
+│  ├─ Prototype Pollution + Body Size Caps  │   │  └─ /private/details      │
+│  └─ /api/agents/* & /api/geocode          │   └───────────────────────────┘
+└───────────────┬───────────────────────────┘
+                ▼
+┌───────────────────────────────────────────────────────────────────────────┐
+│ Google Gemini Server SDK (@google/genai · gemini-4-hydrogen)              │
+│  ├─ Agent 1: Image Detective (SHA-256 24h Cache + In-Flight Dedup)        │
+│  ├─ Agent 2: Semantic Matcher (Score >= 25 Gate + 6h Cache + Dedup)       │
+│  └─ Agent 4: Ownership Verifier (Prompt-Delimited Secret Evaluation)      │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+| Agent                               | Module                                                                  | Role                                                                                                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Image Detective Agent**        | `server/agents/imageDetective.ts`                                       | Validates image magic bytes, deduplicates by SHA-256 hash (`Map` 24h cache + in-flight coalescing), extracts structured visual attributes, and flags IDs/cards. |
+| **2. Semantic Matching Agent**      | `src/utils/matchingEngine.ts`, `server/agents/semanticMatcher.ts`       | Combines 6 weighted deterministic criteria (`70%`) with Gemini semantic reasoning (`30%`), skipping Gemini calls when deterministic compatibility `< 25%`.      |
+| **3. Location Intelligence Agent**  | `src/utils/locationIntelligence.ts`                                     | Calculates Haversine great-circle campus distances and snaps public map coordinates to a ~35m campus grid (`0.0003` degrees).                                   |
+| **4. Ownership Verification Agent** | `src/utils/verificationEngine.ts`, `server/agents/ownershipVerifier.ts` | Generates category-aware challenge questions and routes borderline/suspicious responses to human Campus Safety administrators.                                  |
+| **5. Notification Agent**           | `src/utils/notificationEngine.ts`                                       | Creates structured alerts keyed by `dedupeKey` to prevent duplicate notifications.                                                                              |
+| **6. Recovery Coordinator Agent**   | `src/utils/recoveryCoordinator.ts`                                      | Issues `RCV-*` handover codes upon admin approval and requires dual-party or admin confirmation to mark reports `recovered`.                                    |
+
+---
+
+## 4. Application Screenshots
+
+Captured live from the running local application via headless Chromium (`playwright-cli`) at `1440×900`:
+
+| Landing Page                                  | Workspace Dashboard                                    |
+| --------------------------------------------- | ------------------------------------------------------ |
+| ![Landing Page](docs/screenshots/landing.png) | ![Workspace Dashboard](docs/screenshots/dashboard.png) |
+
+| Campus Map Explorer                              | Admin Console & Analytics                                |
+| ------------------------------------------------ | -------------------------------------------------------- |
+| ![Campus Map Explorer](docs/screenshots/map.png) | ![Admin Console & Analytics](docs/screenshots/admin.png) |
+
+---
+
+## 5. Security Hardening Details
+
+- **HTTP Security Headers (`helmet`):** Sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Cross-Origin-Opener-Policy: same-origin-allow-popups` while preserving iframe compatibility.
+- **Strict CORS Policy (`cors`):** Validates incoming `Origin` headers against an explicit allowlist derived from `APP_URL`, `VERCEL_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, `ALLOWED_ORIGINS`, and `localhost:3000`; disallowed cross-origin browser requests receive HTTP `403`.
+- **Per-IP Rate Limiting:** Applies a sliding-window limiter (`120 req/min` globally across `/api/*`, `25 req/min` on `/api/agents/*` and `/api/geocode`) with `X-RateLimit-*` and `Retry-After` response headers.
+- **Firebase ID Token Verification:** All `/api/agents/*` and `/api/geocode` endpoints verify RS256 signatures against Google's x509 public keys, check issuer/audience/expiration, and require `email_verified === true`.
+- **Payload & Prototype-Pollution Guards:** Tight per-route JSON body caps (`6mb` solely on `/api/agents/image-detective`, `100kb` on `/api/agents/semantic-match` and `/api/agents/verify-ownership`), recursive rejection of `__proto__`, `constructor`, and `prototype` keys (`400`), and schema validation.
+- **Stateless Cloud Image Uploads:** Local `.uploads/` disk storage is removed. Authenticated users with verified emails upload validated JPEG/PNG/WebP photos (`<= 5 MB`) directly to **Firebase Storage** (`reports/{userId}/{fileName}`) enforced by `storage.rules`.
+- **Firestore Security Rules (`firestore.rules`):** Enforces default-deny catch-all, subcollection secret isolation (`/private/details`), verified-email requirements, role checks via `admins` / `users/{uid}`, and prohibition of claimant self-approval.
+
+---
+
+## 6. Setup & Deployment Instructions
 
 ### Prerequisites
-- Node.js 20+
-- A Gemini API key (`GEMINI_API_KEY`)
-- A Google Maps Platform API key (`VITE_GOOGLE_MAPS_API_KEY`)
-- Firebase project configuration (`firebase-applet-config.json`)
+
+- Node.js 22+ and Bun (`bun.lock` single lockfile)
+- Gemini API key (`GEMINI_API_KEY`)
+- Google Maps Platform API key (`VITE_GOOGLE_MAPS_API_KEY`, referrer-restricted)
+- Firebase project (`firebase-applet-config.json`) with Authentication (Google provider), Cloud Firestore, and Firebase Storage enabled
 
 ### Local Development
+
 ```bash
-npm install
+bun install --frozen-lockfile
 cp .env.example .env
-# Populate GEMINI_API_KEY and VITE_GOOGLE_MAPS_API_KEY
+# Populate GEMINI_API_KEY and VITE_GOOGLE_MAPS_API_KEY in .env
 npm run dev
 ```
-The Express + Vite server listens on **port 3000** (`http://localhost:3000`).
+
+The Express + Vite dev server runs at `http://localhost:3000`.
 
 ### Environment Variables (`.env.example`)
-- `GEMINI_API_KEY` — Server-side Gemini API credential (never exposed to browser bundles)
-- `APP_URL` — Public application origin for callbacks and health checks
-- `VITE_GOOGLE_MAPS_API_KEY` — Client Google Maps JavaScript API key (HTTP referrer restricted)
-- `GOOGLE_MAPS_SERVER_API_KEY` — Optional server-side Geocoding key for `/api/geocode`
+
+| Variable                     | Purpose                                                                 |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| `GEMINI_API_KEY`             | Server-side Gemini API key (never bundled to browser)                   |
+| `GEMINI_MODEL`               | Active supported model ID (`gemini-4-hydrogen` default)                 |
+| `APP_URL`                    | Primary application origin for CORS & redirects                         |
+| `ALLOWED_ORIGINS`            | Comma-separated additional allowed CORS origins                         |
+| `FIREBASE_PROJECT_ID`        | Optional Firebase project ID override for serverless token verification |
+| `VITE_GOOGLE_MAPS_API_KEY`   | Client Google Maps JS API key (HTTP-referrer restricted)                |
+| `GOOGLE_MAPS_SERVER_API_KEY` | Optional dedicated server-side key for `/api/geocode`                   |
+
+### Vercel Serverless Deployment
+
+`vercel.json` routes `/api/(.*)` to the serverless Express entrypoint in `api/index.ts` and serves the built Vite SPA from `dist/` with security headers.
+
+1. Configure `GEMINI_API_KEY`, `VITE_GOOGLE_MAPS_API_KEY`, `FIREBASE_PROJECT_ID`, and optional `ALLOWED_ORIGINS` / `GOOGLE_MAPS_SERVER_API_KEY` in Vercel Project Environment Variables.
+2. Deploy `firestore.rules` and `storage.rules` to your Firebase project via Firebase CLI (`firebase deploy --only firestore:rules,storage`).
+3. Deploy via Vercel CLI or GitHub integration (`npm run build`).
 
 ---
 
-## 6. Firebase & Security Configuration
+## 7. Verification, Testing & CI/CD
 
-- **Blueprint & Rules:** `/firebase-blueprint.json`, `/firestore.rules`, `/storage.rules`
-- **PII & Secret Isolation:** Public report listings (`lostReports/{id}`, `foundReports/{id}`) never contain `hiddenCharacteristics`, `storageLocation`, or `contactValue`. Those reside strictly in `/private/details` subcollections restricted to `reporterId == request.auth.uid` or verified administrators.
-- **Role-Based Access Control:** Admin actions (`verificationRequests` decisions, `admins` writes, `auditLogs` reads) require verified administrator credentials in Firestore rules.
-- **Prompt Injection Defense:** User-supplied text sent to Gemini agents is sanitized and wrapped inside strict XML delimiters with `systemInstruction` enforcement.
+GitHub Actions (`.github/workflows/ci.yml`) automatically validates formatting, linting, security rules, tests, and production builds on every push and pull request.
 
----
+### Local Verification Commands
 
-## 7. API Endpoints (`server/app.ts`)
-
-| Method | Path | Auth Required | Purpose |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | No | Service health and integration readiness (`geminiConfigured`, `mapsConfigured`) |
-| `POST` | `/api/uploads` | Firebase Bearer | Validates JPEG/PNG/WebP magic bytes (max 5 MB) and stores fallback upload |
-| `GET` | `/api/uploads/:fileId` | No | Serves validated uploaded image by sanitized UUID filename |
-| `POST` | `/api/agents/image-detective` | Firebase Bearer | Runs Gemini multimodal visual extraction with SHA-256 caching |
-| `POST` | `/api/agents/semantic-match` | Firebase Bearer | Blends deterministic and Gemini semantic match analysis |
-| `POST` | `/api/agents/verify-ownership` | Firebase Bearer | Evaluates claimant answers against private traits and routes to admin review |
-| `GET` | `/api/geocode?address=...` | No | Server-side Google Maps Geocoding proxy avoiding browser CORS errors |
-
----
-
-## 8. Testing Instructions
-
-Run the complete unit, API integration, and Firestore security-rule test suites:
 ```bash
-npm test
-```
-Lint TypeScript types and Firestore security rules:
-```bash
-npm run lint
-npm run lint:rules
+npm run lint          # TypeScript typecheck (tsc --noEmit) + ESLint (TypeScript, React Hooks, jsx-a11y)
+npm run lint:rules    # ESLint audit on firestore.rules (@firebase/eslint-plugin-security-rules)
+npm run format:check  # Prettier formatting verification
+npm test              # 27 tests across unit logic, server API security, and Firestore rules
+npm run build         # Production Vite client bundle with code-split lazy chunks
 ```
 
----
+### Verified Results
 
-## 9. Deployment
-
-1. Build the production frontend bundle:
-   ```bash
-   npm run build
-   ```
-2. Start the production Express + static server on port 3000:
-   ```bash
-   npm start
-   ```
-3. Ensure `NODE_ENV=production` and environment secrets (`GEMINI_API_KEY`, `VITE_GOOGLE_MAPS_API_KEY`) are configured in the hosting environment, and deploy `firestore.rules` to your Firebase project.
+- **`npm test`:** `27 passed, 0 failed` (`src/utils/agents.test.ts`, `server/api.test.ts`, `firestore.rules.test.ts`).
+- **`npm run lint` & `npm run lint:rules`:** Passed with `0 errors, 0 warnings`.
+- **`npm run format:check`:** All matched files conform to Prettier style.
+- **`npm run build`:** Succeeded with `MapExplorer`, `AdminDashboardView`, `ReportDetailModal`, and `VerificationModal` emitted as lazy-loaded chunks.
+- **Browser Audit (`playwright-cli`):** Verified desktop (`1440×900`) and mobile (`390×844`, `0px` horizontal overflow) views, keyboard skip link, inline form validation, Escape dialog/drawer dismissal, and `0` browser console errors/warnings.
 
 ---
 
-## 10. Known Limitations
+## 8. Remaining Setup / Operational Notes
 
-- **Unauthenticated Sandbox Mode:** Visitors who do not sign in with Google operate inside an interactive **Campus Demo Sandbox** populated with clearly labeled sample records (`isDemo: true`); live Gemini image calls and Firestore persistence require verified Firebase Sign-In.
-- **Demo Maps Quota:** When using an AI Studio demo Google Maps key, daily map loads are quota-capped; exceeding quota automatically displays a non-blocking alert banner and falls back to the accessible Campus Report Directory list.
-- **Local Upload Fallback:** If Firebase Storage bucket permissions are not yet deployed, `/api/uploads` stores validated images in `.uploads/` on local container storage, which is ephemeral across container restarts.
+- **Unauthenticated Demo Sandbox:** First-time visitors without Google Sign-In explore interactive sample data (`isDemo: true`); persistent writes, live Gemini image/matching calls, and Firebase Storage uploads require verified Google Sign-In.
+- **External Service Deployment:** Deploying `storage.rules` and provisioning production secrets (`GEMINI_API_KEY`, `VITE_GOOGLE_MAPS_API_KEY`) must be performed in the target Firebase and Vercel environments before live production traffic.

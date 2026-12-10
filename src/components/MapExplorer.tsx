@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   AdvancedMarker,
   APIProvider,
@@ -34,6 +35,7 @@ import {
 } from '../utils/locationIntelligence';
 
 interface MapExplorerProps {
+  user?: User | null;
   lostReports: ItemReport[];
   foundReports: ItemReport[];
   matches: MatchRecord[];
@@ -41,9 +43,14 @@ interface MapExplorerProps {
   quotaExceeded?: boolean;
 }
 
+const LIST_PAGE_SIZE = 10;
+
 type MarkerFilterType = 'all' | 'lost' | 'found' | 'matched' | 'recovered';
 
-function getMarkerPalette(report: ItemReport, matchedReportIds: Set<string>): {
+function getMarkerPalette(
+  report: ItemReport,
+  matchedReportIds: Set<string>
+): {
   kind: 'lost' | 'found' | 'matched' | 'recovered';
   background: string;
   borderColor: string;
@@ -59,7 +66,11 @@ function getMarkerPalette(report: ItemReport, matchedReportIds: Set<string>): {
       label: 'Recovered',
     };
   }
-  if (matchedReportIds.has(report.id) || report.status === 'matched' || report.status === 'verifying') {
+  if (
+    matchedReportIds.has(report.id) ||
+    report.status === 'matched' ||
+    report.status === 'verifying'
+  ) {
     return {
       kind: 'matched',
       background: '#2563eb',
@@ -137,12 +148,12 @@ function ReportMarker({
       {isOpen && marker && (
         <InfoWindow anchor={marker} onCloseClick={onClose}>
           <div className="p-1 max-w-[240px] text-slate-900">
-            <p className="text-xs font-medium text-slate-500">
+            <p className="text-xs font-medium text-slate-600">
               {report.type.toUpperCase()} · {report.category}
             </p>
             <h4 className="text-sm font-semibold text-slate-900 mt-0.5">{report.itemName}</h4>
             <p className="text-xs text-slate-600 mt-1">{report.campusArea}</p>
-            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+            <p className="text-xs text-slate-600 mt-1 tabular-nums">
               Reported: {report.dateTime.replace('T', ' ')} · Status: {report.status}
             </p>
             <button
@@ -234,6 +245,7 @@ function InteractiveGoogleMapCanvas({
 }
 
 export function MapExplorer({
+  user,
   lostReports,
   foundReports,
   matches,
@@ -246,6 +258,7 @@ export function MapExplorer({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<MarkerFilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [listPage, setListPage] = useState(1);
   const [mapCenter, setMapCenter] = useState(CAMPUS_CENTER);
   const [mapZoom, setMapZoom] = useState(16);
   const [referencePoint, setReferencePoint] = useState<{ lat: number; lng: number }>(CAMPUS_CENTER);
@@ -288,9 +301,18 @@ export function MapExplorer({
     [referencePoint, filteredReports]
   );
 
+  const totalListPages = Math.max(1, Math.ceil(filteredReports.length / LIST_PAGE_SIZE));
+  const currentListPage = Math.min(listPage, totalListPages);
+  const pagedReports = filteredReports.slice(
+    (currentListPage - 1) * LIST_PAGE_SIZE,
+    currentListPage * LIST_PAGE_SIZE
+  );
+
   const handleLocateMe = () => {
     if (!('geolocation' in navigator)) {
-      setLocationNotice('Geolocation is not supported in this browser. Pick a campus building instead.');
+      setLocationNotice(
+        'Geolocation is not supported in this browser. Pick a campus building instead.'
+      );
       return;
     }
     setLocationNotice('Requesting browser location permission...');
@@ -300,7 +322,9 @@ export function MapExplorer({
         setReferencePoint(approx);
         setMapCenter(approx);
         setMapZoom(17);
-        setLocationNotice('Centered near your current location (rounded to public grid for privacy).');
+        setLocationNotice(
+          'Centered near your current location (rounded to public grid for privacy).'
+        );
       },
       (err) => {
         setLocationNotice(
@@ -327,8 +351,19 @@ export function MapExplorer({
       setLocationNotice(`Focused on ${zone.name} (${zone.buildingCode}).`);
       return;
     }
+    if (!user) {
+      setLocationNotice(
+        'Filtered local campus list. Select a campus zone button or sign in to geocode external addresses.'
+      );
+      return;
+    }
     try {
-      const res = await fetch(`/api/geocode?address=${encodeURIComponent(q)}`);
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/geocode?address=${encodeURIComponent(q)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
       if (res.ok) {
         const data = (await res.json()) as {
           formattedAddress?: string;
@@ -360,7 +395,11 @@ export function MapExplorer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Map or list view toggle">
+          <div
+            className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1"
+            role="group"
+            aria-label="Map or list view toggle"
+          >
             <button
               type="button"
               onClick={() => setViewMode('map')}
@@ -402,13 +441,17 @@ export function MapExplorer({
         <div className="bg-white border border-slate-200 rounded-xl p-5 text-sm text-slate-700 space-y-2">
           <h3 className="font-semibold text-slate-900">Google Maps Platform Configuration Guide</h3>
           <p>
-            Configure <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">VITE_GOOGLE_MAPS_API_KEY</code> in
-            your environment secrets with HTTP referrer restrictions enabled for Maps JavaScript API,
-            Places API (New), and Geocoding API.
+            Configure{' '}
+            <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">
+              VITE_GOOGLE_MAPS_API_KEY
+            </code>{' '}
+            in your environment secrets with HTTP referrer restrictions enabled for Maps JavaScript
+            API, Places API (New), and Geocoding API.
           </p>
-          <p className="text-xs text-slate-500">
-            Advanced Markers use <code className="font-mono">mapId=&quot;DEMO_MAP_ID&quot;</code> and
-            server-side geocoding via <code className="font-mono">/api/geocode</code>.
+          <p className="text-xs text-slate-600">
+            Advanced Markers use <code className="font-mono">mapId=&quot;DEMO_MAP_ID&quot;</code>{' '}
+            and authenticated server-side geocoding via{' '}
+            <code className="font-mono">/api/geocode</code>.
           </p>
         </div>
       )}
@@ -424,7 +467,10 @@ export function MapExplorer({
               id="map-search-input"
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setListPage(1);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -451,7 +497,10 @@ export function MapExplorer({
             <select
               id="map-category-filter"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setListPage(1);
+              }}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             >
               <option value="all">All Categories</option>
@@ -470,7 +519,10 @@ export function MapExplorer({
             <select
               id="map-status-filter"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as MarkerFilterType)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as MarkerFilterType);
+                setListPage(1);
+              }}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             >
               <option value="all">All Statuses</option>
@@ -496,7 +548,7 @@ export function MapExplorer({
         {/* Campus quick-jump buildings + Legend */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-slate-500 font-medium mr-1">Campus Zones:</span>
+            <span className="text-slate-600 font-medium mr-1">Campus Zones:</span>
             {CAMPUS_ZONES.map((z) => (
               <button
                 key={z.id}
@@ -535,7 +587,7 @@ export function MapExplorer({
         </div>
 
         {locationNotice && (
-          <p className="text-xs text-blue-700" role="status">
+          <p className="text-xs text-blue-800" role="status" aria-live="polite">
             {locationNotice}
           </p>
         )}
@@ -567,14 +619,17 @@ export function MapExplorer({
               <code className="font-mono text-xs bg-amber-100 px-1 py-0.5 rounded">
                 VITE_GOOGLE_MAPS_API_KEY
               </code>{' '}
-              to render the interactive map canvas. Showing the accessible location report directory below.
+              to render the interactive map canvas. Showing the accessible location report directory
+              below.
             </div>
           )}
 
           {filteredReports.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
-              <p className="text-sm font-medium text-slate-900">No reports match your map filters</p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-sm font-medium text-slate-900">
+                No reports match your map filters
+              </p>
+              <p className="text-xs text-slate-600 mt-1">
                 Try clearing the category or status filters to inspect all campus areas.
               </p>
             </div>
@@ -592,7 +647,7 @@ export function MapExplorer({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
-                    {filteredReports.map((report) => {
+                    {pagedReports.map((report) => {
                       const palette = getMarkerPalette(report, matchedReportIds);
                       const dist = calculateDistanceMeters(referencePoint, {
                         lat: report.approximateLat,
@@ -602,7 +657,7 @@ export function MapExplorer({
                         <tr key={report.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3 px-4">
                             <div className="font-medium text-slate-900">{report.itemName}</div>
-                            <div className="text-xs text-slate-500 font-mono tabular-nums">
+                            <div className="text-xs text-slate-600 font-mono tabular-nums">
                               {report.reportCode} · {report.category}
                             </div>
                           </td>
@@ -630,6 +685,31 @@ export function MapExplorer({
                   </tbody>
                 </table>
               </div>
+              {totalListPages > 1 && (
+                <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <span className="tabular-nums">
+                    Page {currentListPage} of {totalListPages} ({filteredReports.length} reports)
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={currentListPage <= 1}
+                      onClick={() => setListPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg disabled:opacity-50"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentListPage >= totalListPages}
+                      onClick={() => setListPage((p) => Math.min(totalListPages, p + 1))}
+                      className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg disabled:opacity-50"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -642,12 +722,12 @@ export function MapExplorer({
             <MapPin className="w-4 h-4 text-blue-700" aria-hidden="true" />
             Nearby Reports Within 1.2 km of Reference Point
           </h3>
-          <span className="text-xs font-mono text-slate-500 tabular-nums">
+          <span className="text-xs font-mono text-slate-600 tabular-nums">
             {nearbyReports.length} nearby
           </span>
         </div>
         {nearbyReports.length === 0 ? (
-          <p className="text-xs text-slate-500">No reports within 1.2 km of the selected point.</p>
+          <p className="text-xs text-slate-600">No reports within 1.2 km of the selected point.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {nearbyReports.slice(0, 6).map(({ report, distanceMeters }) => {
@@ -659,7 +739,7 @@ export function MapExplorer({
                   onClick={() => onSelectReport(report)}
                   className="text-left p-3.5 rounded-lg border border-slate-200 hover:border-blue-300 hover:bg-slate-50 transition-colors"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
                     <span>
                       {palette.label} · {report.category}
                     </span>
@@ -670,7 +750,7 @@ export function MapExplorer({
                   <div className="text-sm font-medium text-slate-900 mt-1 truncate">
                     {report.itemName}
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5 truncate">{report.campusArea}</div>
+                  <div className="text-xs text-slate-600 mt-0.5 truncate">{report.campusArea}</div>
                 </button>
               );
             })}

@@ -21,13 +21,7 @@ export const ITEM_CATEGORIES: ItemCategory[] = [
 
 export type ReportType = 'lost' | 'found';
 
-export type ReportStatus =
-  | 'open'
-  | 'matched'
-  | 'verifying'
-  | 'recovered'
-  | 'flagged'
-  | 'archived';
+export type ReportStatus = 'open' | 'matched' | 'verifying' | 'recovered' | 'flagged' | 'archived';
 
 export type VisibilityMode = 'campus' | 'private';
 
@@ -94,7 +88,8 @@ export interface MatchBreakdown {
 }
 
 export type MatchConfidence = 'high' | 'medium' | 'low';
-export type MatchStatus = 'pending' | 'verifying' | 'verified' | 'disputed' | 'rejected' | 'recovered';
+export type MatchStatus =
+  'pending' | 'verifying' | 'verified' | 'disputed' | 'rejected' | 'recovered';
 
 export interface MatchRecord {
   id: string;
@@ -117,11 +112,7 @@ export interface MatchRecord {
 
 export type VerificationRecommendation = 'pending' | 'pass' | 'manual_review' | 'fail';
 export type VerificationStatus =
-  | 'pending_answers'
-  | 'submitted'
-  | 'under_admin_review'
-  | 'approved'
-  | 'rejected';
+  'pending_answers' | 'submitted' | 'under_admin_review' | 'approved' | 'rejected';
 
 export interface VerificationRequest {
   id: string;

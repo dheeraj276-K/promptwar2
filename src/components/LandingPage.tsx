@@ -49,6 +49,12 @@ export function LandingPage({
 }: LandingPageProps) {
   return (
     <div className="min-h-screen bg-white text-slate-900 flex flex-col">
+      <a
+        href="#top"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:bg-blue-700 focus:text-white focus:rounded-lg focus:text-sm focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-8">
@@ -95,7 +101,7 @@ export function LandingPage({
         </div>
       </header>
 
-      <main id="top" className="flex-1">
+      <main id="top" tabIndex={-1} className="flex-1">
         {/* Hero Split */}
         <section className="max-w-7xl mx-auto px-6 py-12 lg:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
@@ -208,9 +214,9 @@ export function LandingPage({
                 Spatial Campus Awareness Without Exposing Private Storage
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Color-coded Google Maps Advanced Markers separate lost reports (orange), found
-                items (green), potential matches (blue), and completed recoveries (grey). Found
-                storage locker locations remain hidden until ownership is verified.
+                Color-coded Google Maps Advanced Markers separate lost reports (orange), found items
+                (green), potential matches (blue), and completed recoveries (grey). Found storage
+                locker locations remain hidden until ownership is verified.
               </p>
               <ul className="space-y-2 text-sm text-slate-700">
                 <li className="flex items-start gap-2.5">
@@ -219,10 +225,15 @@ export function LandingPage({
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Sparkles className="w-4 h-4 text-blue-700 mt-0.5 shrink-0" aria-hidden="true" />
-                  <span>Explainable 6-factor weighted match scoring with transparent breakdowns</span>
+                  <span>
+                    Explainable 6-factor weighted match scoring with transparent breakdowns
+                  </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-blue-700 mt-0.5 shrink-0" aria-hidden="true" />
+                  <ShieldCheck
+                    className="w-4 h-4 text-blue-700 mt-0.5 shrink-0"
+                    aria-hidden="true"
+                  />
                   <span>WCAG 2.2 AA accessible report directory alongside the interactive map</span>
                 </li>
               </ul>
@@ -236,9 +247,9 @@ export function LandingPage({
                 Security-First Ownership Architecture
               </h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Private verification answers, contact details, and storage desk lockers are
-                stored in isolated Firestore subcollections readable only by the report creator or
-                verified campus safety administrators.
+                Private verification answers, contact details, and storage desk lockers are stored
+                in isolated Firestore subcollections readable only by the report creator or verified
+                campus safety administrators.
               </p>
               <div className="pt-2 space-y-2.5 text-sm text-slate-200">
                 <div className="flex items-center gap-2">
@@ -269,7 +280,7 @@ export function LandingPage({
       </main>
 
       <footer className="border-t border-slate-200 bg-slate-50 py-6">
-        <div className="max-w-7xl mx-auto px-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
           <span>The Lost &amp; Found Detective · Campus Property Recovery Platform</span>
           <span>Google Maps &amp; Firebase Protected · Built for Campus Safety</span>
         </div>

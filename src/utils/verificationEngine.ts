@@ -18,7 +18,9 @@ export function buildVerificationQuestions(
   ];
 
   if (foundReport.category === 'Electronics') {
-    questions.push('Provide a non-sensitive lock-screen wallpaper description, case interior color, or serial suffix (last 4 characters).');
+    questions.push(
+      'Provide a non-sensitive lock-screen wallpaper description, case interior color, or serial suffix (last 4 characters).'
+    );
   } else if (foundReport.category === 'Bags') {
     questions.push('Name two specific items stored in the inner or front pockets of the bag.');
   } else if (foundReport.category === 'Keys & IDs') {
@@ -91,7 +93,9 @@ export function evaluateVerificationAnswers(
   }
 
   const secretCoverage =
-    secretTokens.length > 0 ? Math.min(1, matchedSecretTokens / Math.min(secretTokens.length, 5)) : 0.4;
+    secretTokens.length > 0
+      ? Math.min(1, matchedSecretTokens / Math.min(secretTokens.length, 5))
+      : 0.4;
   const detailBonus = Math.min(0.2, cleanedAnswers.filter((a) => a.length >= 12).length * 0.06);
 
   let score = Math.round((secretCoverage * 0.8 + detailBonus) * 100);
@@ -108,7 +112,9 @@ export function evaluateVerificationAnswers(
     reasons.push('Insufficient match with hidden report characteristics.');
   } else if (score >= 70) {
     recommendation = 'pass';
-    reasons.push('Claimant answers align closely with private identifying characteristics (pending authorized handover confirmation).');
+    reasons.push(
+      'Claimant answers align closely with private identifying characteristics (pending authorized handover confirmation).'
+    );
   } else {
     recommendation = 'manual_review';
     reasons.push('Partial match on hidden characteristics; routed to campus administrator review.');

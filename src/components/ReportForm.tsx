@@ -62,6 +62,7 @@ export function ReportForm({
   const [imageError, setImageError] = useState<string | null>(null);
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
   const [aiMetadata, setAiMetadata] = useState<AiImageMetadata | null>(null);
+  const [aiCacheByHash, setAiCacheByHash] = useState<Record<string, AiImageMetadata>>({});
   const [aiStatusMessage, setAiStatusMessage] = useState<string | null>(null);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -98,6 +99,14 @@ export function ReportForm({
       setImageError('Upload a photograph first before running Image Detective AI.');
       return;
     }
+    if (aiAnalyzing) return;
+
+    if (imageHash && aiCacheByHash[imageHash]) {
+      setAiMetadata(aiCacheByHash[imageHash]);
+      setAiStatusMessage('Reused cached Image Detective analysis for this photograph.');
+      return;
+    }
+
     if (!user) {
       setAiStatusMessage(
         'Sign in with Google to run live Gemini Image Detective analysis on uploaded photos.'
@@ -130,13 +139,20 @@ export function ReportForm({
         throw new Error(payload.error || 'Image analysis failed.');
       }
       setAiMetadata(payload.metadata);
+      if (imageHash) {
+        setAiCacheByHash((prev) => ({ ...prev, [imageHash]: payload.metadata! }));
+      }
       if (ITEM_CATEGORIES.includes(payload.metadata.category as ItemCategory)) {
         setCategory(payload.metadata.category as ItemCategory);
       }
       if (!primaryColor && payload.metadata.primaryColor) {
         setPrimaryColor(payload.metadata.primaryColor);
       }
-      if (!brandOrModel && payload.metadata.brandOrModel && payload.metadata.brandConfidence === 'observed') {
+      if (
+        !brandOrModel &&
+        payload.metadata.brandOrModel &&
+        payload.metadata.brandConfidence === 'observed'
+      ) {
         setBrandOrModel(payload.metadata.brandOrModel);
       }
       if (!itemName && payload.metadata.objectType) {
@@ -183,10 +199,7 @@ export function ReportForm({
     }
 
     if (
-      isDuplicateReportSubmission(
-        { itemName, category, campusArea, type: mode },
-        existingReports
-      )
+      isDuplicateReportSubmission({ itemName, category, campusArea, type: mode }, existingReports)
     ) {
       setSubmitError(
         'A very similar report for this item and campus area was submitted recently. Check My Reports to avoid duplicates.'
@@ -202,8 +215,7 @@ export function ReportForm({
       const reportCode = generateReportCode(mode);
       const reportId = `${mode}-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const reporterId = user?.uid || 'demo-student-01';
-      const reporterName =
-        user?.displayName || user?.email?.split('@')[0] || 'Maya Lin (Sandbox)';
+      const reporterName = user?.displayName || user?.email?.split('@')[0] || 'Maya Lin (Sandbox)';
 
       const report: ItemReport = {
         id: reportId,
@@ -321,8 +333,9 @@ export function ReportForm({
               <h3 className="text-sm font-semibold text-slate-900">
                 Item Photograph {mode === 'found' ? '(Recommended)' : '(Optional)'}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                JPEG, PNG, or WebP up to 5 MB. Compressed client-side and hashed to prevent duplicate AI processing.
+              <p className="text-xs text-slate-600 mt-0.5">
+                JPEG, PNG, or WebP up to 5 MB. Compressed client-side and hashed to prevent
+                duplicate AI processing.
               </p>
             </div>
             {previewUrl && (
@@ -367,9 +380,10 @@ export function ReportForm({
                   <span className="text-xs font-medium text-slate-700">
                     Click to select item photograph
                   </span>
-                  <span className="text-xs text-slate-500 mt-1">JPG, PNG, WebP · Max 5 MB</span>
+                  <span className="text-xs text-slate-600 mt-1">JPG, PNG, WebP · Max 5 MB</span>
                   <input
                     type="file"
+                    aria-label="Upload item photograph"
                     accept="image/jpeg,image/png,image/webp"
                     onChange={(e) => void handleImageChange(e)}
                     className="sr-only"
@@ -377,12 +391,12 @@ export function ReportForm({
                 </label>
               )}
               {imageError && (
-                <p className="mt-2 text-xs text-red-700" role="alert">
+                <p className="mt-2 text-xs text-red-700" role="alert" aria-live="assertive">
                   {imageError}
                 </p>
               )}
               {aiStatusMessage && (
-                <p className="mt-2 text-xs text-blue-700" role="status">
+                <p className="mt-2 text-xs text-blue-700" role="status" aria-live="polite">
                   {aiStatusMessage}
                 </p>
               )}
@@ -395,29 +409,30 @@ export function ReportForm({
                     <span className="font-semibold text-slate-900">
                       Image Detective Structured Analysis
                     </span>
-                    <span className="font-mono text-slate-500">
+                    <span className="font-mono text-slate-600">
                       Quality: {aiMetadata.imageQuality}
                     </span>
                   </div>
                   {aiMetadata.privacyRedactionWarning && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded p-2">
-                      Privacy notice: {aiMetadata.privacyNotes || 'Sensitive personal content detected in frame.'}
+                      Privacy notice:{' '}
+                      {aiMetadata.privacyNotes || 'Sensitive personal content detected in frame.'}
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2 text-slate-700">
                     <div>
-                      <span className="text-slate-500">Object:</span> {aiMetadata.objectType}
+                      <span className="text-slate-600">Object:</span> {aiMetadata.objectType}
                     </div>
                     <div>
-                      <span className="text-slate-500">Color:</span> {aiMetadata.primaryColor}
+                      <span className="text-slate-600">Color:</span> {aiMetadata.primaryColor}
                       {aiMetadata.secondaryColor ? ` / ${aiMetadata.secondaryColor}` : ''}
                     </div>
                     <div>
-                      <span className="text-slate-500">Brand ({aiMetadata.brandConfidence}):</span>{' '}
+                      <span className="text-slate-600">Brand ({aiMetadata.brandConfidence}):</span>{' '}
                       {aiMetadata.brandOrModel || 'Unknown'}
                     </div>
                     <div>
-                      <span className="text-slate-500">Category:</span> {aiMetadata.category}
+                      <span className="text-slate-600">Category:</span> {aiMetadata.category}
                     </div>
                   </div>
                   <p className="text-slate-700">{aiMetadata.observedSummary}</p>
@@ -427,19 +442,20 @@ export function ReportForm({
                       {aiMetadata.distinguishingMarks.join(' · ')}
                     </div>
                   )}
-                  {aiMetadata.uncertainPredictions && aiMetadata.uncertainPredictions.length > 0 && (
-                    <div className="text-slate-500">
-                      <span className="font-medium">Uncertain predictions:</span>{' '}
-                      {aiMetadata.uncertainPredictions.join(' · ')}
-                    </div>
-                  )}
+                  {aiMetadata.uncertainPredictions &&
+                    aiMetadata.uncertainPredictions.length > 0 && (
+                      <div className="text-slate-600">
+                        <span className="font-medium">Uncertain predictions:</span>{' '}
+                        {aiMetadata.uncertainPredictions.join(' · ')}
+                      </div>
+                    )}
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg p-4 text-xs text-slate-500 space-y-1.5">
+                <div className="border border-slate-200 rounded-lg p-4 text-xs text-slate-600 space-y-1.5">
                   <div className="font-medium text-slate-700">How Image Detective helps</div>
                   <p>
-                    When you upload a photo and click Analyze, Gemini extracts visible color,
-                    object type, brand cues, and distinguishing marks into structured attributes for
+                    When you upload a photo and click Analyze, Gemini extracts visible color, object
+                    type, brand cues, and distinguishing marks into structured attributes for
                     accurate cross-report matching.
                   </p>
                 </div>
@@ -454,7 +470,10 @@ export function ReportForm({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="report-item-name" className="block text-sm font-medium text-slate-800 mb-1">
+              <label
+                htmlFor="report-item-name"
+                className="block text-sm font-medium text-slate-800 mb-1"
+              >
                 Item Name <span className="text-red-600">*</span>
               </label>
               <input
@@ -474,7 +493,10 @@ export function ReportForm({
             </div>
 
             <div>
-              <label htmlFor="report-category" className="block text-sm font-medium text-slate-800 mb-1">
+              <label
+                htmlFor="report-category"
+                className="block text-sm font-medium text-slate-800 mb-1"
+              >
                 Item Category <span className="text-red-600">*</span>
               </label>
               <select
@@ -494,7 +516,10 @@ export function ReportForm({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label htmlFor="report-datetime" className="block text-sm font-medium text-slate-800 mb-1">
+              <label
+                htmlFor="report-datetime"
+                className="block text-sm font-medium text-slate-800 mb-1"
+              >
                 {mode === 'lost' ? 'Approximate Lost Date & Time' : 'Found Date & Time'}{' '}
                 <span className="text-red-600">*</span>
               </label>
@@ -513,7 +538,10 @@ export function ReportForm({
             </div>
 
             <div>
-              <label htmlFor="report-color" className="block text-sm font-medium text-slate-800 mb-1">
+              <label
+                htmlFor="report-color"
+                className="block text-sm font-medium text-slate-800 mb-1"
+              >
                 Primary Color
               </label>
               <input
@@ -528,7 +556,10 @@ export function ReportForm({
             </div>
 
             <div>
-              <label htmlFor="report-brand" className="block text-sm font-medium text-slate-800 mb-1">
+              <label
+                htmlFor="report-brand"
+                className="block text-sm font-medium text-slate-800 mb-1"
+              >
                 Brand or Model (if visible)
               </label>
               <input
@@ -544,7 +575,10 @@ export function ReportForm({
           </div>
 
           <div>
-            <label htmlFor="report-description" className="block text-sm font-medium text-slate-800 mb-1">
+            <label
+              htmlFor="report-description"
+              className="block text-sm font-medium text-slate-800 mb-1"
+            >
               Detailed Description <span className="text-red-600">*</span>
             </label>
             <textarea
@@ -556,9 +590,17 @@ export function ReportForm({
               placeholder="Describe general appearance, size, outer wear, and where on campus it was last seen."
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             />
-            <div className="flex justify-between text-xs text-slate-500 mt-1">
-              <span>{errors.description ? <span className="text-red-700">{errors.description}</span> : 'Minimum 10 characters'}</span>
-              <span className="tabular-nums">{description.length}/{FIELD_LIMITS.descriptionMax}</span>
+            <div className="flex justify-between text-xs text-slate-600 mt-1">
+              <span>
+                {errors.description ? (
+                  <span className="text-red-700">{errors.description}</span>
+                ) : (
+                  'Minimum 10 characters'
+                )}
+              </span>
+              <span className="tabular-nums">
+                {description.length}/{FIELD_LIMITS.descriptionMax}
+              </span>
             </div>
           </div>
 
@@ -566,6 +608,7 @@ export function ReportForm({
             campusArea={campusArea}
             lat={lat}
             lng={lng}
+            user={user}
             onChange={(next) => {
               setCampusArea(next.campusArea);
               setLat(next.lat);
@@ -581,13 +624,17 @@ export function ReportForm({
             <h3 className="text-sm font-semibold text-slate-900">
               Private Verification &amp; Contact Information
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Stored in an isolated private record. Never shown in public listings, maps, or notifications.
+            <p className="text-xs text-slate-600 mt-0.5">
+              Stored in an isolated private record. Never shown in public listings, maps, or
+              notifications.
             </p>
           </div>
 
           <div>
-            <label htmlFor="report-hidden" className="block text-sm font-medium text-slate-800 mb-1">
+            <label
+              htmlFor="report-hidden"
+              className="block text-sm font-medium text-slate-800 mb-1"
+            >
               Hidden Identifying Characteristics <span className="text-red-600">*</span>
             </label>
             <textarea
@@ -612,7 +659,10 @@ export function ReportForm({
 
           {mode === 'found' && (
             <div>
-              <label htmlFor="report-storage" className="block text-sm font-medium text-slate-800 mb-1">
+              <label
+                htmlFor="report-storage"
+                className="block text-sm font-medium text-slate-800 mb-1"
+              >
                 Private Storage Location (only visible to you &amp; Campus Safety Admin)
               </label>
               <input
@@ -629,7 +679,10 @@ export function ReportForm({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="report-contact-pref" className="block text-sm font-medium text-slate-800 mb-1">
+              <label
+                htmlFor="report-contact-pref"
+                className="block text-sm font-medium text-slate-800 mb-1"
+              >
                 Contact Preference
               </label>
               <select
@@ -646,7 +699,10 @@ export function ReportForm({
 
             {contactPreference !== 'in_app' && (
               <div>
-                <label htmlFor="report-contact-val" className="block text-sm font-medium text-slate-800 mb-1">
+                <label
+                  htmlFor="report-contact-val"
+                  className="block text-sm font-medium text-slate-800 mb-1"
+                >
                   {contactPreference === 'campus_email' ? 'Campus Email' : 'Phone Number'}{' '}
                   <span className="text-red-600">*</span>
                 </label>
@@ -656,7 +712,9 @@ export function ReportForm({
                   value={contactValue}
                   onChange={(e) => setContactValue(e.target.value)}
                   maxLength={FIELD_LIMITS.contactValueMax}
-                  placeholder={contactPreference === 'campus_email' ? 'name@campus.edu' : '(555) 123-4567'}
+                  placeholder={
+                    contactPreference === 'campus_email' ? 'name@campus.edu' : '(555) 123-4567'
+                  }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
                 {errors.contactValue && (
@@ -670,7 +728,10 @@ export function ReportForm({
         </div>
 
         {submitError && (
-          <div className="flex items-start gap-2.5 bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm" role="alert">
+          <div
+            className="flex items-start gap-2.5 bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm"
+            role="alert"
+          >
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
             <span>{submitError}</span>
           </div>

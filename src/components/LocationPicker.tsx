@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MapPin, Navigation, Search } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import { CAMPUS_ZONES } from '../types/domain';
 import { applyPublicLocationPrivacy, findNearestCampusZone } from '../utils/locationIntelligence';
 
@@ -7,11 +8,19 @@ interface LocationPickerProps {
   campusArea: string;
   lat: number;
   lng: number;
+  user?: User | null;
   onChange: (next: { campusArea: string; lat: number; lng: number }) => void;
   error?: string;
 }
 
-export function LocationPicker({ campusArea, lat, lng, onChange, error }: LocationPickerProps) {
+export function LocationPicker({
+  campusArea,
+  lat,
+  lng,
+  user,
+  onChange,
+  error,
+}: LocationPickerProps) {
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -37,7 +46,8 @@ export function LocationPicker({ campusArea, lat, lng, onChange, error }: Locati
         const approx = applyPublicLocationPrivacy(pos.coords.latitude, pos.coords.longitude);
         const nearest = findNearestCampusZone(approx.lat, approx.lng);
         onChange({
-          campusArea: nearest.distanceMeters < 1500 ? nearest.zone.name : 'Current Area (Approximate)',
+          campusArea:
+            nearest.distanceMeters < 1500 ? nearest.zone.name : 'Current Area (Approximate)',
           lat: approx.lat,
           lng: approx.lng,
         });
@@ -71,13 +81,25 @@ export function LocationPicker({ campusArea, lat, lng, onChange, error }: Locati
       return;
     }
 
+    if (!user) {
+      setGeoMessage(
+        'Sign in with Google for external address lookup, or pick a campus building from the list.'
+      );
+      return;
+    }
+
     setSearching(true);
     setGeoMessage(null);
     try {
-      const res = await fetch(`/api/geocode?address=${encodeURIComponent(q)}`);
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/geocode?address=${encodeURIComponent(q)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (!res.ok) {
         const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-        setGeoMessage(errPayload.error || 'Could not resolve address; select a campus zone manually.');
+        setGeoMessage(
+          errPayload.error || 'Could not resolve address; select a campus zone manually.'
+        );
         return;
       }
       const data = (await res.json()) as {
@@ -175,21 +197,21 @@ export function LocationPicker({ campusArea, lat, lng, onChange, error }: Locati
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
         <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-          <MapPin className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+          <MapPin className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
           Approx. coordinates: {lat.toFixed(4)}, {lng.toFixed(4)}
         </span>
         <span>Public pins rounded for privacy</span>
       </div>
 
       {geoMessage && (
-        <p className="text-xs text-blue-700" role="status">
+        <p className="text-xs text-blue-700" role="status" aria-live="polite">
           {geoMessage}
         </p>
       )}
       {error && (
-        <p className="text-xs text-red-700" role="alert">
+        <p className="text-xs text-red-700" role="alert" aria-live="assertive">
           {error}
         </p>
       )}

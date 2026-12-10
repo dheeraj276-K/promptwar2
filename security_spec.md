@@ -1,6 +1,7 @@
 # Security Specification: The Lost & Found Detective
 
 ## 1. Data Invariants
+
 1. **Identity Integrity**: Users can only create reports, notifications, or profiles attributed to their own verified `request.auth.uid`.
 2. **Prevent Self-Assigned Roles**: Users creating `/users/{userId}` cannot assign `role: 'admin'`; only `'student'` is permitted on self-registration.
 3. **PII & Verification Secret Isolation**: Personal contact info, email, phone, hidden identifying marks, and found-item storage locations live exclusively in `/users/{userId}/private/{docId}`, `/lostReports/{reportId}/private/{docId}`, and `/foundReports/{reportId}/private/{docId}`, readable only by the owner or an administrator.
@@ -11,6 +12,7 @@
 8. **Size & ID Hardening**: All path IDs match `^[a-zA-Z0-9_\\-]+$` (`<= 128` chars), and every string/array field enforces strict `.size()` bounds.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
+
 1. **Self-Role Escalation**: Student sends `{ uid: callerUid, displayName: "Eve", role: "admin", createdAt: serverTimestamp(), updatedAt: serverTimestamp() }` to `/users/{callerUid}` → **PERMISSION_DENIED**.
 2. **Shadow Field Injection**: User sends a valid `lostReports` payload plus an extra ghost key `{ isVerified: true }` → **PERMISSION_DENIED** (`hasOnly` check).
 3. **Identity Spoofing on Create**: User A submits a `lostReports` document with `reporterId: "userB"` → **PERMISSION_DENIED**.

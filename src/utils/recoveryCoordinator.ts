@@ -28,7 +28,8 @@ export function canTransitionRecoveryStatus(
     if (!context.isAdmin && !(context.ownerConfirmed && context.finderConfirmed)) {
       return {
         allowed: false,
-        reason: 'Completion requires both owner and finder handover confirmation or administrator authorization.',
+        reason:
+          'Completion requires both owner and finder handover confirmation or administrator authorization.',
       };
     }
   }

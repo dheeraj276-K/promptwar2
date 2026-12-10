@@ -1,32 +1,41 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { runImageDetectiveAgent } from './agents/imageDetective';
 import { runSemanticMatchingAgent } from './agents/semanticMatcher';
 import { runOwnershipVerificationAgent } from './agents/ownershipVerifier';
 import {
   AuthenticatedRequest,
+  createHelmetMiddleware,
   createRateLimiter,
-  detectImageMimeFromMagicBytes,
+  createStrictCorsMiddleware,
+  rejectPrototypePollution,
   requireFirebaseAuth,
-  sanitizeUploadId,
+  validateSemanticMatchBody,
+  validateVerifyOwnershipBody,
 } from './security';
 import { evaluateDeterministicMatch } from '../src/utils/matchingEngine';
 import { evaluateVerificationAnswers } from '../src/utils/verificationEngine';
 import type { ItemReport } from '../src/types/domain';
 
-const UPLOAD_DIR = path.resolve(process.cwd(), '.uploads');
+export interface ApiRouterOptions {
+  globalMaxRequests?: number;
+  aiMaxRequests?: number;
+}
 
-export function createApiRouter(): express.Router {
+export function createApiRouter(options: ApiRouterOptions = {}): express.Router {
   const router = express.Router();
 
-  if (!fs.existsSync(UPLOAD_DIR)) {
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  }
+  const globalRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.globalMaxRequests ?? 120,
+  });
+  const aiRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.aiMaxRequests ?? 25,
+  });
 
-  const aiRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 25 });
-  const uploadRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 20 });
+  // Strict CORS and rate limiting on ALL /api routes
+  router.use(createStrictCorsMiddleware());
+  router.use(globalRateLimiter);
 
   router.get('/health', (_req, res) => {
     const hasGeminiKey = Boolean(
@@ -37,114 +46,89 @@ export function createApiRouter(): express.Router {
     );
     res.json({
       status: 'ok',
+      storageBackend: 'firebase-storage',
       geminiConfigured: hasGeminiKey,
       mapsConfigured: hasMapsKey,
       timestamp: new Date().toISOString(),
     });
   });
 
-  // Safe local fallback upload endpoint when Firebase Storage bucket rules are not yet initialized
-  router.post(
-    '/uploads',
-    uploadRateLimiter,
-    requireFirebaseAuth,
-    (req: AuthenticatedRequest, res) => {
-      try {
-        const { imageBase64 } = req.body as { imageBase64?: string };
-        if (!imageBase64 || typeof imageBase64 !== 'string') {
-          res.status(400).json({ error: 'imageBase64 payload is required.' });
-          return;
-        }
-        const clean = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
-        const buf = Buffer.from(clean, 'base64');
-        if (buf.length === 0 || buf.length > 5 * 1024 * 1024) {
-          res.status(400).json({ error: 'Image size must be between 1 byte and 5 MB.' });
-          return;
-        }
-        const mime = detectImageMimeFromMagicBytes(buf);
-        if (!mime) {
-          res.status(400).json({ error: 'Invalid image binary. Upload JPEG, PNG, or WebP.' });
-          return;
-        }
-        const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
-        const fileName = `${crypto.randomUUID()}.${ext}`;
-        const resolved = path.resolve(UPLOAD_DIR, fileName);
-        if (!resolved.startsWith(UPLOAD_DIR + path.sep)) {
-          res.status(400).json({ error: 'Invalid upload path.' });
-          return;
-        }
-        fs.writeFileSync(resolved, buf);
-        res.status(201).json({
-          url: `/api/uploads/${fileName}`,
-          mimeType: mime,
-          sizeBytes: buf.length,
-        });
-      } catch (err) {
-        res.status(500).json({
-          error: err instanceof Error ? err.message : 'Upload failed.',
-        });
-      }
-    }
-  );
-
-  router.get('/uploads/:fileId', (req, res) => {
-    const safeId = sanitizeUploadId(req.params.fileId);
-    if (!safeId) {
-      res.status(400).json({ error: 'Invalid upload identifier.' });
-      return;
-    }
-    const resolved = path.resolve(UPLOAD_DIR, safeId);
-    if (!resolved.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
-      res.status(404).json({ error: 'Image not found.' });
-      return;
-    }
-    res.sendFile(resolved);
-  });
-
-  // Agent 1: Image Detective Agent
+  // Agent 1: Image Detective Agent (tight 6mb JSON limit for base64 photo)
   router.post(
     '/agents/image-detective',
     aiRateLimiter,
     requireFirebaseAuth,
+    express.json({ limit: '6mb' }),
+    rejectPrototypePollution,
     async (req: AuthenticatedRequest, res) => {
       try {
         const { imageBase64, mimeType } = req.body as {
-          imageBase64?: string;
-          mimeType?: string;
+          imageBase64?: unknown;
+          mimeType?: unknown;
         };
         if (!imageBase64 || typeof imageBase64 !== 'string') {
           res.status(400).json({ error: 'imageBase64 is required for image analysis.' });
           return;
         }
+        const safeMime =
+          typeof mimeType === 'string' &&
+          ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)
+            ? mimeType
+            : 'image/jpeg';
         const result = await runImageDetectiveAgent({
           imageBase64,
-          declaredMimeType: mimeType || 'image/jpeg',
+          declaredMimeType: safeMime,
         });
         res.json(result);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Image Detective analysis failed.';
-        const status = msg.includes('GEMINI_API_KEY_MISSING') ? 503 : msg.includes('Invalid image') ? 400 : 502;
+        const status = msg.includes('GEMINI_API_KEY_MISSING')
+          ? 503
+          : msg.includes('Invalid image') || msg.includes('Image size')
+            ? 400
+            : 502;
         res.status(status).json({ error: msg });
       }
     }
   );
 
-  // Agent 2: Semantic Matching Agent (Deterministic + Gemini Refinement)
+  // Agent 2: Semantic Matching Agent (100kb JSON limit, deterministic pre-filter + Gemini memoization)
   router.post(
     '/agents/semantic-match',
     aiRateLimiter,
     requireFirebaseAuth,
+    express.json({ limit: '100kb' }),
+    rejectPrototypePollution,
     async (req: AuthenticatedRequest, res) => {
       try {
-        const { lostReport, foundReport } = req.body as {
-          lostReport?: ItemReport;
-          foundReport?: ItemReport;
-        };
-        if (!lostReport?.id || !foundReport?.id) {
-          res.status(400).json({ error: 'Both lostReport and foundReport are required.' });
+        const validation = validateSemanticMatchBody(req.body);
+        if (!validation.valid) {
+          res.status(400).json({ error: validation.error });
           return;
         }
+        const { lostReport, foundReport } = req.body as {
+          lostReport: ItemReport;
+          foundReport: ItemReport;
+        };
+
         const deterministic = evaluateDeterministicMatch(lostReport, foundReport);
+
+        // Skip expensive Gemini call for clearly incompatible pairs
+        if (deterministic.score < 25) {
+          res.json({
+            score: deterministic.score,
+            confidence: deterministic.confidence,
+            breakdown: deterministic.breakdown,
+            distanceMeters: deterministic.distanceMeters,
+            matchingCharacteristics: deterministic.matchingCharacteristics,
+            differences: deterministic.differences,
+            aiExplanation:
+              'Low deterministic compatibility across category, color, and campus distance; semantic AI scan skipped.',
+            skippedAi: true,
+          });
+          return;
+        }
+
         const aiComparison = await runSemanticMatchingAgent({
           lost: lostReport,
           found: foundReport,
@@ -159,7 +143,10 @@ export function createApiRouter(): express.Router {
           breakdown: deterministic.breakdown,
           distanceMeters: deterministic.distanceMeters,
           matchingCharacteristics: Array.from(
-            new Set([...deterministic.matchingCharacteristics, ...aiComparison.matchingCharacteristics])
+            new Set([
+              ...deterministic.matchingCharacteristics,
+              ...aiComparison.matchingCharacteristics,
+            ])
           ).slice(0, 10),
           differences: Array.from(
             new Set([...deterministic.differences, ...aiComparison.differences])
@@ -174,29 +161,33 @@ export function createApiRouter(): express.Router {
     }
   );
 
-  // Agent 4: Ownership Verification Evaluation (Deterministic + AI Assist, Never Auto-Approves Handover)
+  // Agent 4: Ownership Verification Evaluation (100kb JSON limit, never auto-approves handover)
   router.post(
     '/agents/verify-ownership',
     aiRateLimiter,
     requireFirebaseAuth,
+    express.json({ limit: '100kb' }),
+    rejectPrototypePollution,
     async (req: AuthenticatedRequest, res) => {
       try {
-        const { questions, answers, hiddenCharacteristics, brandOrModel, primaryColor } = req.body as {
-          questions?: string[];
-          answers?: string[];
-          hiddenCharacteristics?: string;
-          brandOrModel?: string;
-          primaryColor?: string;
-        };
-        if (!Array.isArray(questions) || !Array.isArray(answers) || !hiddenCharacteristics) {
-          res.status(400).json({ error: 'questions, answers, and hiddenCharacteristics are required.' });
+        const validation = validateVerifyOwnershipBody(req.body);
+        if (!validation.valid) {
+          res.status(400).json({ error: validation.error });
           return;
         }
+        const { questions, answers, hiddenCharacteristics, brandOrModel, primaryColor } =
+          req.body as {
+            questions: string[];
+            answers: string[];
+            hiddenCharacteristics: string;
+            brandOrModel?: string;
+            primaryColor?: string;
+          };
 
         const deterministic = evaluateVerificationAnswers(answers, {
           hiddenCharacteristics,
-          brandOrModel,
-          primaryColor,
+          brandOrModel: typeof brandOrModel === 'string' ? brandOrModel.slice(0, 80) : undefined,
+          primaryColor: typeof primaryColor === 'string' ? primaryColor.slice(0, 40) : undefined,
         });
 
         let aiAssessment = '';
@@ -208,7 +199,7 @@ export function createApiRouter(): express.Router {
             questions,
             answers,
             hiddenCharacteristics,
-            brandOrModel,
+            brandOrModel: typeof brandOrModel === 'string' ? brandOrModel.slice(0, 80) : undefined,
           });
           combinedScore = Math.round(
             deterministic.deterministicScore * 0.6 + aiEval.semanticAlignmentScore * 0.4
@@ -222,7 +213,6 @@ export function createApiRouter(): express.Router {
               : 'Deterministic evaluation completed.';
         }
 
-        // Strict guardrail: suspicious or borderline scores always route to manual admin review
         const recommendation =
           flagSuspicious || (combinedScore >= 40 && combinedScore < 72)
             ? 'manual_review'
@@ -245,9 +235,15 @@ export function createApiRouter(): express.Router {
     }
   );
 
-  // Server-side Geocoding proxy (avoids browser CORS issues per Google Maps CF1)
-  router.get('/geocode', aiRateLimiter, async (req, res) => {
-    const query = typeof req.query.address === 'string' ? req.query.address.trim() : '';
+  // Authenticated Server-side Geocoding proxy
+  router.get('/geocode', aiRateLimiter, requireFirebaseAuth, async (req, res) => {
+    const rawQuery = typeof req.query.address === 'string' ? req.query.address.trim() : '';
+    const query = Array.from(rawQuery)
+      .filter((ch) => {
+        const code = ch.charCodeAt(0);
+        return code >= 32 && code !== 127;
+      })
+      .join('');
     if (!query || query.length > 160) {
       res.status(400).json({ error: 'Provide a valid address query (1-160 chars).' });
       return;
@@ -287,13 +283,29 @@ export function createApiRouter(): express.Router {
     }
   });
 
+  // Consistent JSON error handling for oversized bodies and malformed JSON
+  router.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err && typeof err === 'object') {
+      const e = err as { type?: string; status?: number; message?: string };
+      if (e.type === 'entity.too.large' || e.status === 413) {
+        res.status(413).json({ error: 'Request payload exceeds the maximum allowed size limit.' });
+        return;
+      }
+      if (e instanceof SyntaxError || e.status === 400) {
+        res.status(400).json({ error: 'Malformed JSON request body.' });
+        return;
+      }
+    }
+    next(err);
+  });
+
   return router;
 }
 
-export function createApiApp(): express.Express {
+export function createApiApp(options: ApiRouterOptions = {}): express.Express {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '7mb' }));
-  app.use('/api', createApiRouter());
+  app.use(createHelmetMiddleware());
+  app.use('/api', createApiRouter(options));
   return app;
 }

@@ -1,0 +1,44 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    name: Lint, Format, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies from single lockfile
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript typecheck & ESLint (including jsx-a11y & React hooks)
+        run: npm run lint
+
+      - name: Audit Firestore security rules
+        run: npm run lint:rules
+
+      - name: Verify code formatting
+        run: npm run format:check
+
+      - name: Run unit, API security & Firestore rules tests
+        run: npm test
+
+      - name: Build production client bundle
+        run: npm run build

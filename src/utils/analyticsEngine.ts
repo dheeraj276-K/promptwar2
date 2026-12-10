@@ -1,4 +1,10 @@
-import { ITEM_CATEGORIES, ItemReport, MatchRecord, RecoveryRecord, VerificationRequest } from '../types/domain';
+import {
+  ITEM_CATEGORIES,
+  ItemReport,
+  MatchRecord,
+  RecoveryRecord,
+  VerificationRequest,
+} from '../types/domain';
 
 export interface PlatformAnalytics {
   totalLost: number;
@@ -31,7 +37,10 @@ export function computePlatformAnalytics(
     recoveries.filter((r) => r.status === 'completed').length ||
     lostReports.filter((r) => r.status === 'recovered').length;
   const pendingVerifications = verifications.filter(
-    (v) => v.status === 'pending_answers' || v.status === 'submitted' || v.status === 'under_admin_review'
+    (v) =>
+      v.status === 'pending_answers' ||
+      v.status === 'submitted' ||
+      v.status === 'under_admin_review'
   ).length;
 
   const recoverySuccessRate =

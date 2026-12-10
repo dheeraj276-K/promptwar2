@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Lock, ShieldCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -8,7 +8,10 @@ import {
   ReportPrivateDetails,
   VerificationRequest,
 } from '../types/domain';
-import { buildVerificationQuestions, evaluateVerificationAnswers } from '../utils/verificationEngine';
+import {
+  buildVerificationQuestions,
+  evaluateVerificationAnswers,
+} from '../utils/verificationEngine';
 import { applyHandoverConfirmation, generateHandoverCode } from '../utils/recoveryCoordinator';
 
 interface VerificationModalProps {
@@ -57,9 +60,7 @@ export function VerificationModal({
           ];
 
   const [answers, setAnswers] = useState<string[]>(
-    existingVerification?.answers?.length
-      ? existingVerification.answers
-      : questions.map(() => '')
+    existingVerification?.answers?.length ? existingVerification.answers : questions.map(() => '')
   );
   const [adminNote, setAdminNote] = useState(existingVerification?.reviewNote || '');
   const [handoverLocation, setHandoverLocation] = useState(
@@ -69,6 +70,14 @@ export function VerificationModal({
   const [error, setError] = useState<string | null>(null);
 
   const currentUid = user?.uid || 'demo-student-01';
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const handleSubmitAnswers = async (e: FormEvent) => {
     e.preventDefault();
@@ -140,9 +149,10 @@ export function VerificationModal({
         aiAssessment,
         recommendation,
         // Never allow claimant self-approval: route to submitted / under_admin_review
-        status: recommendation === 'manual_review' || recommendation === 'pass'
-          ? 'under_admin_review'
-          : 'submitted',
+        status:
+          recommendation === 'manual_review' || recommendation === 'pass'
+            ? 'under_admin_review'
+            : 'submitted',
         isDemo: !user,
         createdAtMs: existingVerification?.createdAtMs || nowMs,
         updatedAtMs: nowMs,
@@ -212,7 +222,10 @@ export function VerificationModal({
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               Ownership Verification &amp; Recovery Protocol
             </div>
-            <h3 id="verif-modal-title" className="text-lg font-display font-semibold text-slate-900 mt-1">
+            <h3
+              id="verif-modal-title"
+              className="text-lg font-display font-semibold text-slate-900 mt-1"
+            >
               {lostReport?.itemName || 'Item Claim Verification'}
             </h3>
           </div>
@@ -220,7 +233,7 @@ export function VerificationModal({
             type="button"
             onClick={onClose}
             aria-label="Close verification dialog"
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -232,7 +245,8 @@ export function VerificationModal({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-emerald-900 font-semibold text-sm">
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                Authorized Handover {existingRecovery.status === 'completed' ? 'Completed' : 'Scheduled'}
+                Authorized Handover{' '}
+                {existingRecovery.status === 'completed' ? 'Completed' : 'Scheduled'}
               </div>
               <span className="font-mono text-sm font-bold text-emerald-900 bg-white px-2.5 py-1 rounded border border-emerald-200">
                 {existingRecovery.handoverCode}
@@ -243,7 +257,9 @@ export function VerificationModal({
             </p>
             <div className="grid grid-cols-2 gap-3 text-xs text-emerald-900">
               <div>Owner Confirmed: {existingRecovery.ownerConfirmed ? 'Yes' : 'Pending'}</div>
-              <div>Finder/Desk Confirmed: {existingRecovery.finderConfirmed ? 'Yes' : 'Pending'}</div>
+              <div>
+                Finder/Desk Confirmed: {existingRecovery.finderConfirmed ? 'Yes' : 'Pending'}
+              </div>
             </div>
             {existingRecovery.status === 'scheduled' && (
               <div className="flex flex-wrap gap-2 pt-2">
@@ -291,7 +307,8 @@ export function VerificationModal({
                   Verification Status: {existingVerification.status.replace(/_/g, ' ')}
                 </span>
                 <span className="font-mono tabular-nums font-semibold text-blue-700">
-                  Score: {existingVerification.deterministicScore}% · Rec: {existingVerification.recommendation}
+                  Score: {existingVerification.deterministicScore}% · Rec:{' '}
+                  {existingVerification.recommendation}
                 </span>
               </div>
               {existingVerification.aiAssessment && (
@@ -320,7 +337,10 @@ export function VerificationModal({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="admin-handover-loc" className="block text-xs text-slate-600 mb-1">
+                      <label
+                        htmlFor="admin-handover-loc"
+                        className="block text-xs text-slate-600 mb-1"
+                      >
                         Authorized Pickup Desk
                       </label>
                       <input
@@ -332,7 +352,10 @@ export function VerificationModal({
                       />
                     </div>
                     <div>
-                      <label htmlFor="admin-review-note" className="block text-xs text-slate-600 mb-1">
+                      <label
+                        htmlFor="admin-review-note"
+                        className="block text-xs text-slate-600 mb-1"
+                      >
                         Review Note
                       </label>
                       <input

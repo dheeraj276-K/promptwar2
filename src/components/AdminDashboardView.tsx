@@ -27,6 +27,8 @@ interface AdminDashboardViewProps {
   onOpenVerificationMatch: (match: MatchRecord) => void;
 }
 
+const ADMIN_PAGE_SIZE = 10;
+
 export function AdminDashboardView({
   user,
   isAdmin,
@@ -42,10 +44,12 @@ export function AdminDashboardView({
   onUpdateReportStatus,
   onOpenVerificationMatch,
 }: AdminDashboardViewProps) {
-  const [activeTab, setActiveTab] = useState<'analytics' | 'verifications' | 'moderation' | 'audit'>(
-    'analytics'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'analytics' | 'verifications' | 'moderation' | 'audit'
+  >('analytics');
   const [statusFilter, setStatusFilter] = useState<'all' | ReportStatus>('all');
+  const [modPage, setModPage] = useState(1);
+  const [auditPage, setAuditPage] = useState(1);
 
   const analytics = useMemo(
     () => computePlatformAnalytics(lostReports, foundReports, matches, verifications, recoveries),
@@ -58,10 +62,27 @@ export function AdminDashboardView({
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
   }, [lostReports, foundReports, statusFilter]);
 
+  const totalModPages = Math.max(1, Math.ceil(allReports.length / ADMIN_PAGE_SIZE));
+  const currentModPage = Math.min(modPage, totalModPages);
+  const pagedReports = allReports.slice(
+    (currentModPage - 1) * ADMIN_PAGE_SIZE,
+    currentModPage * ADMIN_PAGE_SIZE
+  );
+
+  const totalAuditPages = Math.max(1, Math.ceil(auditLogs.length / ADMIN_PAGE_SIZE));
+  const currentAuditPage = Math.min(auditPage, totalAuditPages);
+  const pagedAuditLogs = auditLogs.slice(
+    (currentAuditPage - 1) * ADMIN_PAGE_SIZE,
+    currentAuditPage * ADMIN_PAGE_SIZE
+  );
+
   // If signed in with a non-admin student Firebase account, enforce strict role gate
   if (user && !isAdmin) {
     return (
-      <section aria-labelledby="admin-restricted-heading" className="max-w-xl bg-white border border-slate-200 rounded-xl p-8 space-y-3">
+      <section
+        aria-labelledby="admin-restricted-heading"
+        className="max-w-xl bg-white border border-slate-200 rounded-xl p-8 space-y-3"
+      >
         <div className="flex items-center gap-2 text-red-700 font-semibold text-base">
           <ShieldAlert className="w-5 h-5" aria-hidden="true" />
           <h2 id="admin-restricted-heading">Campus Safety Administrator Access Required</h2>
@@ -78,7 +99,10 @@ export function AdminDashboardView({
   // If unauthenticated and Demo Admin preview is off, let evaluator preview with clear Sandbox labeling
   if (!user && !demoAdminActive) {
     return (
-      <section aria-labelledby="admin-sandbox-heading" className="max-w-xl bg-white border border-slate-200 rounded-xl p-8 space-y-4">
+      <section
+        aria-labelledby="admin-sandbox-heading"
+        className="max-w-xl bg-white border border-slate-200 rounded-xl p-8 space-y-4"
+      >
         <div className="flex items-center gap-2 text-blue-700 font-semibold text-base">
           <ShieldCheck className="w-5 h-5" aria-hidden="true" />
           <h2 id="admin-sandbox-heading">Admin Console &amp; Analytics Preview</h2>
@@ -111,16 +135,26 @@ export function AdminDashboardView({
               {analytics.realRecordCount} live · {analytics.demoRecordCount} demo records
             </span>
           </div>
-          <h2 id="admin-dashboard-heading" className="text-2xl font-display font-semibold text-slate-900 mt-0.5">
+          <h2
+            id="admin-dashboard-heading"
+            className="text-2xl font-display font-semibold text-slate-900 mt-0.5"
+          >
             Admin Console &amp; Recovery Analytics
           </h2>
         </div>
 
-        <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-1" role="tablist" aria-label="Admin sections">
+        <div
+          className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-1"
+          role="tablist"
+          aria-label="Admin sections"
+        >
           {[
             { id: 'analytics', label: 'Analytics' },
             { id: 'verifications', label: `Verification Queue (${verifications.length})` },
-            { id: 'moderation', label: `Report Moderation (${lostReports.length + foundReports.length})` },
+            {
+              id: 'moderation',
+              label: `Report Moderation (${lostReports.length + foundReports.length})`,
+            },
             { id: 'audit', label: `Audit Logs (${auditLogs.length})` },
           ].map((tab) => (
             <button
@@ -130,7 +164,9 @@ export function AdminDashboardView({
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                activeTab === tab.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                activeTab === tab.id
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               {tab.label}
@@ -146,14 +182,32 @@ export function AdminDashboardView({
             {[
               { label: 'Total Lost', val: analytics.totalLost, accent: 'text-orange-700' },
               { label: 'Total Found', val: analytics.totalFound, accent: 'text-emerald-700' },
-              { label: 'Candidate Matches', val: analytics.potentialMatches, accent: 'text-blue-700' },
-              { label: 'Pending Reviews', val: analytics.pendingVerifications, accent: 'text-amber-700' },
-              { label: 'Recoveries', val: analytics.successfulRecoveries, accent: 'text-emerald-700' },
-              { label: 'Recovery Rate', val: `${analytics.recoverySuccessRate}%`, accent: 'text-slate-900' },
+              {
+                label: 'Candidate Matches',
+                val: analytics.potentialMatches,
+                accent: 'text-blue-700',
+              },
+              {
+                label: 'Pending Reviews',
+                val: analytics.pendingVerifications,
+                accent: 'text-amber-700',
+              },
+              {
+                label: 'Recoveries',
+                val: analytics.successfulRecoveries,
+                accent: 'text-emerald-700',
+              },
+              {
+                label: 'Recovery Rate',
+                val: `${analytics.recoverySuccessRate}%`,
+                accent: 'text-slate-900',
+              },
             ].map((kpi) => (
               <div key={kpi.label} className="bg-white border border-slate-200 rounded-xl p-4">
-                <div className="text-xs font-medium text-slate-500">{kpi.label}</div>
-                <div className={`text-2xl font-display font-bold mt-1 font-mono tabular-nums ${kpi.accent}`}>
+                <div className="text-xs font-medium text-slate-600">{kpi.label}</div>
+                <div
+                  className={`text-2xl font-display font-bold mt-1 font-mono tabular-nums ${kpi.accent}`}
+                >
                   {kpi.val}
                 </div>
               </div>
@@ -168,11 +222,11 @@ export function AdminDashboardView({
                   <BarChart3 className="w-4 h-4 text-blue-700" aria-hidden="true" />
                   Category Distribution (Derived from Stored Reports)
                 </h3>
-                <span className="text-xs text-slate-500">Lost vs Found</span>
+                <span className="text-xs text-slate-600">Lost vs Found</span>
               </div>
 
               {analytics.categoryDistribution.length === 0 ? (
-                <p className="text-xs text-slate-500">No report data recorded yet.</p>
+                <p className="text-xs text-slate-600">No report data recorded yet.</p>
               ) : (
                 <div className="space-y-3">
                   {analytics.categoryDistribution.map((row) => (
@@ -201,14 +255,16 @@ export function AdminDashboardView({
 
             {/* Monthly Trends */}
             <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-slate-900">Monthly Filing &amp; Recovery Trends</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Monthly Filing &amp; Recovery Trends
+              </h3>
               {analytics.monthlyTrends.length === 0 ? (
-                <p className="text-xs text-slate-500">No monthly activity logged yet.</p>
+                <p className="text-xs text-slate-600">No monthly activity logged yet.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 text-slate-500">
+                      <tr className="border-b border-slate-200 text-slate-600">
                         <th className="py-2 pr-3 font-medium">Month</th>
                         <th className="py-2 px-3 font-medium text-right">Lost</th>
                         <th className="py-2 px-3 font-medium text-right">Found</th>
@@ -239,13 +295,13 @@ export function AdminDashboardView({
             <h3 className="text-sm font-semibold text-slate-900">
               Ownership Verification &amp; Handover Queue
             </h3>
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-slate-600">
               Human administrator approval required before releasing items
             </span>
           </div>
 
           {verifications.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">
+            <p className="text-xs text-slate-600 py-6 text-center">
               No ownership verification requests submitted yet.
             </p>
           ) : (
@@ -259,16 +315,20 @@ export function AdminDashboardView({
                     className="border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
                   >
                     <div className="space-y-1.5 min-w-0 flex-1">
-                      <div className="text-xs font-mono text-slate-500 tabular-nums break-words">
-                        ID: {verif.id} · Status: <strong>{verif.status.replace(/_/g, ' ')}</strong> ·
-                        Score: {verif.deterministicScore}% · Rec: {verif.recommendation}
+                      <div className="text-xs font-mono text-slate-600 tabular-nums break-words">
+                        ID: {verif.id} · Status: <strong>{verif.status.replace(/_/g, ' ')}</strong>{' '}
+                        · Score: {verif.deterministicScore}% · Rec: {verif.recommendation}
                       </div>
                       <p className="text-xs text-slate-700 leading-relaxed">{verif.aiAssessment}</p>
                       {recovery && (
                         <div className="text-xs text-emerald-800 font-mono flex items-start gap-1.5 break-words">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
                           <span>
-                            Handover {recovery.handoverCode} · {recovery.status} ({recovery.handoverLocation})
+                            Handover {recovery.handoverCode} · {recovery.status} (
+                            {recovery.handoverLocation})
                           </span>
                         </div>
                       )}
@@ -301,7 +361,10 @@ export function AdminDashboardView({
               <select
                 id="admin-status-filter"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'all' | ReportStatus)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'all' | ReportStatus);
+                  setModPage(1);
+                }}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
               >
                 <option value="all">All Statuses</option>
@@ -327,11 +390,11 @@ export function AdminDashboardView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {allReports.map((report) => (
+                {pagedReports.map((report) => (
                   <tr key={report.id} className="hover:bg-slate-50/60">
                     <td className="py-3 px-4">
                       <div className="font-medium text-slate-900">{report.itemName}</div>
-                      <div className="text-slate-500 font-mono tabular-nums">
+                      <div className="text-slate-600 font-mono tabular-nums">
                         {report.type.toUpperCase()} · {report.reportCode}
                         {report.isDemo ? ' · Demo' : ''}
                       </div>
@@ -369,6 +432,31 @@ export function AdminDashboardView({
               </tbody>
             </table>
           </div>
+          {totalModPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 bg-slate-50 text-xs text-slate-600">
+              <span className="tabular-nums">
+                Page {currentModPage} of {totalModPages} ({allReports.length} reports)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={currentModPage <= 1}
+                  onClick={() => setModPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={currentModPage >= totalModPages}
+                  onClick={() => setModPage((p) => Math.min(totalModPages, p + 1))}
+                  className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -379,35 +467,62 @@ export function AdminDashboardView({
             Security &amp; Action Audit Trail
           </div>
           {auditLogs.length === 0 ? (
-            <p className="text-xs text-slate-500">No audit events recorded yet.</p>
+            <p className="text-xs text-slate-600">No audit events recorded yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3 font-medium">Timestamp</th>
-                    <th className="py-2 px-3 font-medium">Action</th>
-                    <th className="py-2 px-3 font-medium">Actor</th>
-                    <th className="py-2 pl-3 font-medium">Summary</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {auditLogs.map((log) => (
-                    <tr key={log.id}>
-                      <td className="py-2 pr-3 font-mono tabular-nums text-slate-500 whitespace-nowrap">
-                        {new Date(log.createdAtMs).toLocaleString()}
-                      </td>
-                      <td className="py-2 px-3 font-mono text-slate-800 whitespace-nowrap">
-                        {log.action}
-                      </td>
-                      <td className="py-2 px-3 text-slate-600">
-                        {log.actorEmail || log.actorId}
-                      </td>
-                      <td className="py-2 pl-3 text-slate-700">{log.summary}</td>
+            <div className="space-y-3">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-600">
+                      <th className="py-2 pr-3 font-medium">Timestamp</th>
+                      <th className="py-2 px-3 font-medium">Action</th>
+                      <th className="py-2 px-3 font-medium">Actor</th>
+                      <th className="py-2 pl-3 font-medium">Summary</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pagedAuditLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td className="py-2 pr-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          {new Date(log.createdAtMs).toLocaleString()}
+                        </td>
+                        <td className="py-2 px-3 font-mono text-slate-800 whitespace-nowrap">
+                          {log.action}
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">
+                          {log.actorEmail || log.actorId}
+                        </td>
+                        <td className="py-2 pl-3 text-slate-700">{log.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {totalAuditPages > 1 && (
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-600">
+                  <span className="tabular-nums">
+                    Page {currentAuditPage} of {totalAuditPages} ({auditLogs.length} entries)
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={currentAuditPage <= 1}
+                      onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg disabled:opacity-50"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentAuditPage >= totalAuditPages}
+                      onClick={() => setAuditPage((p) => Math.min(totalAuditPages, p + 1))}
+                      className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg disabled:opacity-50"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

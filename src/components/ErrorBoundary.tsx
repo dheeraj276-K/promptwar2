@@ -6,10 +6,7 @@ interface State {
   message: string;
 }
 
-export class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  State
-> {
+export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   constructor(props: { children: React.ReactNode }) {
     super(props);
     this.state = { hasError: false, message: '' };
@@ -26,7 +23,11 @@ export class ErrorBoundary extends React.Component<
     if (this.state.hasError) {
       let friendly = this.state.message;
       try {
-        const parsed = JSON.parse(this.state.message) as { error?: string; operationType?: string; path?: string };
+        const parsed = JSON.parse(this.state.message) as {
+          error?: string;
+          operationType?: string;
+          path?: string;
+        };
         if (parsed.error) {
           friendly = `Database access error (${parsed.operationType || 'operation'} on ${parsed.path || 'record'}): ${parsed.error}`;
         }
