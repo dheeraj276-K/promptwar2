@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, Sparkles, Upload, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -11,6 +11,7 @@ import {
   ReportPrivateDetails,
   ReportType,
 } from '../types/domain';
+import { authorizedApiRequest } from '../services/apiClient';
 import { compressImageFile } from '../utils/imageCompression';
 import {
   generateReportCode,
@@ -69,6 +70,13 @@ export function ReportForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
     setImageError(null);
@@ -116,50 +124,48 @@ export function ReportForm({
     setAiAnalyzing(true);
     setAiStatusMessage(null);
     setImageError(null);
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
     try {
-      const token = await user.getIdToken();
-      const res = await fetch('/api/agents/image-detective', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          imageBase64: compressedBase64,
-          mimeType: 'image/jpeg',
-        }),
-      });
-      const payload = (await res.json()) as {
+      const result = await authorizedApiRequest<{
         metadata?: AiImageMetadata;
         imageHash?: string;
         cacheHit?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !payload.metadata) {
-        throw new Error(payload.error || 'Image analysis failed.');
+      }>({
+        url: '/api/agents/image-detective',
+        method: 'POST',
+        user,
+        body: {
+          imageBase64: compressedBase64,
+          mimeType: 'image/jpeg',
+        },
+        timeoutMs: 25_000,
+        signal: controller.signal,
+      });
+      if (!result.ok || !result.data?.metadata) {
+        throw new Error(result.error || 'Image analysis failed.');
       }
-      setAiMetadata(payload.metadata);
+      const metadata = result.data.metadata;
+      setAiMetadata(metadata);
       if (imageHash) {
-        setAiCacheByHash((prev) => ({ ...prev, [imageHash]: payload.metadata! }));
+        setAiCacheByHash((prev) => ({ ...prev, [imageHash]: metadata }));
       }
-      if (ITEM_CATEGORIES.includes(payload.metadata.category as ItemCategory)) {
-        setCategory(payload.metadata.category as ItemCategory);
+      if (ITEM_CATEGORIES.includes(metadata.category as ItemCategory)) {
+        setCategory(metadata.category as ItemCategory);
       }
-      if (!primaryColor && payload.metadata.primaryColor) {
-        setPrimaryColor(payload.metadata.primaryColor);
+      if (!primaryColor && metadata.primaryColor) {
+        setPrimaryColor(metadata.primaryColor);
       }
-      if (
-        !brandOrModel &&
-        payload.metadata.brandOrModel &&
-        payload.metadata.brandConfidence === 'observed'
-      ) {
-        setBrandOrModel(payload.metadata.brandOrModel);
+      if (!brandOrModel && metadata.brandOrModel && metadata.brandConfidence === 'observed') {
+        setBrandOrModel(metadata.brandOrModel);
       }
-      if (!itemName && payload.metadata.objectType) {
-        setItemName(`${payload.metadata.primaryColor} ${payload.metadata.objectType}`.trim());
+      if (!itemName && metadata.objectType) {
+        setItemName(`${metadata.primaryColor} ${metadata.objectType}`.trim());
       }
       setAiStatusMessage(
-        payload.cacheHit
+        result.data.cacheHit
           ? 'Loaded cached Image Detective analysis (SHA-256 deduplicated).'
           : 'Image Detective Agent extracted structured visual traits.'
       );

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MapPin, Navigation, Search } from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { authorizedApiRequest } from '../services/apiClient';
 import { CAMPUS_ZONES } from '../types/domain';
 import { applyPublicLocationPrivacy, findNearestCampusZone } from '../utils/locationIntelligence';
 
@@ -91,29 +92,29 @@ export function LocationPicker({
     setSearching(true);
     setGeoMessage(null);
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/geocode?address=${encodeURIComponent(q)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-        setGeoMessage(
-          errPayload.error || 'Could not resolve address; select a campus zone manually.'
-        );
-        return;
-      }
-      const data = (await res.json()) as {
+      const result = await authorizedApiRequest<{
         formattedAddress?: string;
         location?: { lat: number; lng: number };
-      };
-      if (data.location) {
-        const approx = applyPublicLocationPrivacy(data.location.lat, data.location.lng);
+      }>({
+        url: `/api/geocode?address=${encodeURIComponent(q)}`,
+        user,
+        timeoutMs: 10_000,
+      });
+      if (!result.ok || !result.data) {
+        setGeoMessage(result.error || 'Could not resolve address; select a campus zone manually.');
+        return;
+      }
+      if (result.data.location) {
+        const approx = applyPublicLocationPrivacy(
+          result.data.location.lat,
+          result.data.location.lng
+        );
         onChange({
-          campusArea: data.formattedAddress || q,
+          campusArea: result.data.formattedAddress || q,
           lat: approx.lat,
           lng: approx.lng,
         });
-        setGeoMessage(`Resolved approximate location: ${data.formattedAddress || q}`);
+        setGeoMessage(`Resolved approximate location: ${result.data.formattedAddress || q}`);
       }
     } catch {
       setGeoMessage('Address lookup unavailable offline. Select a campus zone below.');

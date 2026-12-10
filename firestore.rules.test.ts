@@ -12,6 +12,7 @@ import {
 } from './src/services/firestorePayloads';
 
 const rulesContent = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+const storageRulesContent = fs.readFileSync(path.resolve(process.cwd(), 'storage.rules'), 'utf8');
 const blueprint = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8')
 );
@@ -171,4 +172,20 @@ test('firestorePayloads builders strip UI-only fields and conform strictly to Fi
   });
   assert.equal('id' in recoveryPayload, false);
   assert.equal(recoveryPayload.verifiedByAdminId, 'admin-1');
+});
+
+test('storage.rules enforces default-deny, email_verified get, blocked list, safe filenames, and 5 MB image caps', () => {
+  assert.match(storageRulesContent, /rules_version = '2';/);
+  assert.match(
+    storageRulesContent,
+    /match \/\{allPaths=\*\*\}\s*\{\s*allow read, write: if false;\s*\}/
+  );
+  assert.match(
+    storageRulesContent,
+    /allow get:\s*if request\.auth != null && request\.auth\.token\.email_verified == true;/
+  );
+  assert.match(storageRulesContent, /allow list:\s*if false;/);
+  assert.match(storageRulesContent, /fileName\.matches\('\^\[a-zA-Z0-9\._\\\\-\]\{1,100\}\$'\)/);
+  assert.match(storageRulesContent, /request\.resource\.size <= 5 \* 1024 \* 1024/);
+  assert.match(storageRulesContent, /image\/\(jpeg\|png\|webp\)/);
 });

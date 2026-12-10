@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Edit3, FileText, Search } from 'lucide-react';
 import {
   CAMPUS_ZONES,
@@ -51,12 +51,23 @@ export function MyReportsView({
   const [editCampusArea, setEditCampusArea] = useState('');
   const [editColor, setEditColor] = useState('');
   const [editBrand, setEditBrand] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [confirmArchive, setConfirmArchive] = useState<ItemReport | null>(null);
+  const editNameInputRef = useRef<HTMLInputElement>(null);
+  const archiveCancelBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!editingReport && !confirmArchive) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    if (editingReport) {
+      editNameInputRef.current?.focus();
+    } else if (confirmArchive) {
+      archiveCancelBtnRef.current?.focus();
+    }
+
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         setEditingReport(null);
@@ -64,7 +75,10 @@ export function MyReportsView({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previousFocusRef.current?.focus?.();
+    };
   }, [editingReport, confirmArchive]);
 
   const myReports = useMemo(() => {
@@ -87,6 +101,7 @@ export function MyReportsView({
   const pagedReports = myReports.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openEditor = (report: ItemReport) => {
+    setEditError(null);
     setEditingReport(report);
     setEditItemName(report.itemName);
     setEditCategory(report.category);
@@ -97,8 +112,17 @@ export function MyReportsView({
   };
 
   const handleSaveEdit = async () => {
-    if (!editingReport || editItemName.trim().length < 2 || editDescription.trim().length < 10)
+    if (!editingReport) return;
+    if (editItemName.trim().length < 2) {
+      setEditError('Item Name must be at least 2 characters.');
+      editNameInputRef.current?.focus();
       return;
+    }
+    if (editDescription.trim().length < 10) {
+      setEditError('Description must be at least 10 characters.');
+      return;
+    }
+    setEditError(null);
     setSavingEdit(true);
     try {
       await onEditReport(editingReport, {
@@ -110,6 +134,8 @@ export function MyReportsView({
         brandOrModel: editBrand.trim() || undefined,
       });
       setEditingReport(null);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Unable to save report changes.');
     } finally {
       setSavingEdit(false);
     }
@@ -327,11 +353,14 @@ export function MyReportsView({
                   Item Name
                 </label>
                 <input
+                  ref={editNameInputRef}
                   id="edit-item-name"
                   type="text"
                   value={editItemName}
+                  aria-invalid={editItemName.trim().length < 2}
+                  aria-describedby={editError ? 'edit-report-error' : undefined}
                   onChange={(e) => setEditItemName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -346,7 +375,7 @@ export function MyReportsView({
                     id="edit-cat"
                     value={editCategory}
                     onChange={(e) => setEditCategory(e.target.value as ItemCategory)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                   >
                     {ITEM_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -366,7 +395,7 @@ export function MyReportsView({
                     id="edit-area"
                     value={editCampusArea}
                     onChange={(e) => setEditCampusArea(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                   >
                     {CAMPUS_ZONES.map((z) => (
                       <option key={z.id} value={z.name}>
@@ -389,7 +418,7 @@ export function MyReportsView({
                     type="text"
                     value={editColor}
                     onChange={(e) => setEditColor(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                   />
                 </div>
                 <div>
@@ -404,7 +433,7 @@ export function MyReportsView({
                     type="text"
                     value={editBrand}
                     onChange={(e) => setEditBrand(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                   />
                 </div>
               </div>
@@ -419,26 +448,31 @@ export function MyReportsView({
                   id="edit-desc"
                   rows={3}
                   value={editDescription}
+                  aria-invalid={editDescription.trim().length < 10}
+                  aria-describedby={editError ? 'edit-report-error' : undefined}
                   onChange={(e) => setEditDescription(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
+              {editError && (
+                <p id="edit-report-error" className="text-xs text-red-700" role="alert">
+                  {editError}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setEditingReport(null)}
-                className="px-4 py-2 border border-slate-300 text-slate-700 text-xs font-medium rounded-lg"
+                className="px-4 py-2 border border-slate-300 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={
-                  savingEdit || editItemName.trim().length < 2 || editDescription.trim().length < 10
-                }
+                disabled={savingEdit}
                 onClick={() => void handleSaveEdit()}
-                className="px-4 py-2 bg-blue-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+                className="px-4 py-2 bg-blue-700 text-white text-xs font-semibold rounded-lg hover:bg-blue-800 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 {savingEdit ? 'Saving...' : 'Save Changes'}
               </button>
@@ -465,9 +499,10 @@ export function MyReportsView({
             </p>
             <div className="flex justify-end gap-2">
               <button
+                ref={archiveCancelBtnRef}
                 type="button"
                 onClick={() => setConfirmArchive(null)}
-                className="px-4 py-2 border border-slate-300 text-slate-700 text-xs font-medium rounded-lg"
+                className="px-4 py-2 border border-slate-300 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 Cancel
               </button>
@@ -478,7 +513,7 @@ export function MyReportsView({
                   setConfirmArchive(null);
                   void onUpdateStatus(target, 'archived');
                 }}
-                className="px-4 py-2 bg-red-700 text-white text-xs font-semibold rounded-lg hover:bg-red-800"
+                className="px-4 py-2 bg-red-700 text-white text-xs font-semibold rounded-lg hover:bg-red-800 focus:outline-none focus:ring-2 focus:ring-red-600"
               >
                 Confirm Archive
               </button>

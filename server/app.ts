@@ -3,7 +3,7 @@ import type { GoogleGenAI } from '@google/genai';
 import { runImageDetectiveAgent } from './agents/imageDetective';
 import { runSemanticMatchingAgent } from './agents/semanticMatcher';
 import { runOwnershipVerificationAgent } from './agents/ownershipVerifier';
-import { mapGeminiErrorStatus } from './geminiClient';
+import { mapGeminiErrorStatus, sanitizePublicApiError } from './geminiClient';
 import {
   AuthenticatedRequest,
   createHelmetMiddleware,
@@ -34,13 +34,19 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
   const globalRateLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: options.globalMaxRequests ?? 120,
+    keyPrefix: 'rl:global',
   });
   const aiRateLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: options.aiMaxRequests ?? 25,
+    keyPrefix: 'rl:ai',
+    keyExtractor: (req) =>
+      req.user?.uid
+        ? `uid:${req.user.uid}`
+        : `ip:${req.ip || req.socket?.remoteAddress || 'unknown'}`,
   });
 
-  // Strict CORS and rate limiting on ALL /api routes
+  // Strict CORS and global IP rate limiting on ALL /api routes
   router.use(createStrictCorsMiddleware());
   router.use(globalRateLimiter);
 
@@ -63,8 +69,8 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
   // Agent 1: Image Detective Agent (tight 6mb JSON limit for base64 photo)
   router.post(
     '/agents/image-detective',
-    aiRateLimiter,
     requireFirebaseAuth,
+    aiRateLimiter,
     express.json({ limit: '6mb' }),
     rejectPrototypePollution,
     async (req: AuthenticatedRequest, res) => {
@@ -93,8 +99,9 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
         });
         res.json(result);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Image Detective analysis failed.';
-        res.status(mapGeminiErrorStatus(err)).json({ error: msg });
+        res
+          .status(mapGeminiErrorStatus(err))
+          .json({ error: sanitizePublicApiError(err, 'Image Detective analysis failed.') });
       }
     }
   );
@@ -102,8 +109,8 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
   // Agent 2: Semantic Matching Agent (100kb JSON limit, deterministic pre-filter + Gemini memoization)
   router.post(
     '/agents/semantic-match',
-    aiRateLimiter,
     requireFirebaseAuth,
+    aiRateLimiter,
     express.json({ limit: '100kb' }),
     rejectPrototypePollution,
     async (req: AuthenticatedRequest, res) => {
@@ -168,8 +175,9 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
           aiExplanation: aiComparison.aiExplanation,
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Semantic matching failed.';
-        res.status(mapGeminiErrorStatus(err)).json({ error: msg });
+        res
+          .status(mapGeminiErrorStatus(err))
+          .json({ error: sanitizePublicApiError(err, 'Semantic matching failed.') });
       }
     }
   );
@@ -177,8 +185,8 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
   // Agent 4: Ownership Verification Evaluation (100kb JSON limit, never auto-approves handover)
   router.post(
     '/agents/verify-ownership',
-    aiRateLimiter,
     requireFirebaseAuth,
+    aiRateLimiter,
     express.json({ limit: '100kb' }),
     rejectPrototypePollution,
     async (req: AuthenticatedRequest, res) => {
@@ -220,11 +228,8 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
           );
           flagSuspicious = flagSuspicious || aiEval.flagSuspicious;
           aiAssessment = aiEval.assessmentSummary;
-        } catch (aiErr) {
-          aiAssessment =
-            aiErr instanceof Error
-              ? `Deterministic evaluation completed (${aiErr.message})`
-              : 'Deterministic evaluation completed.';
+        } catch {
+          aiAssessment = 'Deterministic evaluation completed (AI review unavailable).';
         }
 
         const recommendation =
@@ -243,14 +248,14 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
         });
       } catch (err) {
         res.status(500).json({
-          error: err instanceof Error ? err.message : 'Verification evaluation failed.',
+          error: sanitizePublicApiError(err, 'Verification evaluation failed.'),
         });
       }
     }
   );
 
   // Authenticated Server-side Geocoding proxy
-  router.get('/geocode', aiRateLimiter, requireFirebaseAuth, async (req, res) => {
+  router.get('/geocode', requireFirebaseAuth, aiRateLimiter, async (req, res) => {
     const rawQuery = typeof req.query.address === 'string' ? req.query.address.trim() : '';
     const query = Array.from(rawQuery)
       .filter((ch) => {
@@ -292,7 +297,7 @@ export function createApiRouter(options: ApiRouterOptions = {}): express.Router 
       });
     } catch (err) {
       res.status(502).json({
-        error: err instanceof Error ? err.message : 'Geocoding proxy error.',
+        error: sanitizePublicApiError(err, 'Geocoding service temporarily unavailable.'),
       });
     }
   });
@@ -320,6 +325,9 @@ export function createApiApp(options: ApiRouterOptions = {}): express.Express {
   const app = express();
   app.set('trust proxy', 1);
   app.use(createHelmetMiddleware());
-  app.use('/api', createApiRouter(options));
+  const apiRouter = createApiRouter(options);
+  app.use('/api', apiRouter);
+  // Support Vercel serverless path forwarding where the /api prefix may be stripped before hitting api/index.ts
+  app.use('/', apiRouter);
   return app;
 }

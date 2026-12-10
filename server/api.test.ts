@@ -19,6 +19,7 @@ import {
   getGeminiModel,
   mapGeminiErrorStatus,
   safeParseAgentJson,
+  sanitizePublicApiError,
   withExponentialBackoff,
 } from './geminiClient';
 
@@ -844,4 +845,144 @@ test('Oversized JSON body (>100kb) on semantic-match route returns 413 JSON erro
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('Distributed Upstash Redis rate limiter tracks across counts, blocks 429, and falls back gracefully on Redis errors', async () => {
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  process.env.UPSTASH_REDIS_REST_URL = 'https://redis.upstash.example';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'upstash-test-token';
+
+  let counter = 0;
+  let simulateDown = false;
+  const realFetch = globalThis.fetch;
+  const fetchMock = mock.method(
+    globalThis,
+    'fetch',
+    async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('https://redis.upstash.example/pipeline')) {
+        if (simulateDown) {
+          return new Response('Service Unavailable', { status: 503 });
+        }
+        counter += 1;
+        return new Response(
+          JSON.stringify([{ result: counter }, { result: 1 }, { result: 45_000 }]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return realFetch(input, init);
+    }
+  );
+
+  try {
+    await withTestServer({ globalMaxRequests: 2 }, async (baseUrl) => {
+      const r1 = await fetch(`${baseUrl}/api/health`);
+      assert.equal(r1.status, 200);
+      assert.equal(r1.headers.get('x-ratelimit-remaining'), '1');
+
+      const r2 = await fetch(`${baseUrl}/api/health`);
+      assert.equal(r2.status, 200);
+      assert.equal(r2.headers.get('x-ratelimit-remaining'), '0');
+
+      const r3 = await fetch(`${baseUrl}/api/health`);
+      assert.equal(r3.status, 429);
+      assert.equal(r3.headers.get('retry-after'), '45');
+
+      // When Redis is unavailable, fallback memory limiter safely handles request without 500 crash
+      simulateDown = true;
+      const rFallback = await fetch(`${baseUrl}/api/health`);
+      assert.equal(rFallback.status, 200);
+    });
+  } finally {
+    fetchMock.mock.restore();
+    if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    if (prevToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+  }
+});
+
+test('AI rate limiter runs after authentication, isolates quota per UID, and Vercel root subpath routing works', async () => {
+  await withMockedAuthEnv(async ({ projectId }) => {
+    const tokenUserA = signTestFirebaseToken({ sub: 'uid-alice' }, projectId);
+    const tokenUserB = signTestFirebaseToken({ sub: 'uid-bob' }, projectId);
+
+    const fakeAi = makeFakeAiClient(async () => ({
+      text: JSON.stringify({
+        semanticAlignmentScore: 80,
+        inconsistencies: [],
+        flagSuspicious: false,
+        assessmentSummary: 'Consistent match.',
+      }),
+    }));
+
+    await withTestServer({ aiMaxRequests: 1, aiClient: fakeAi }, async (baseUrl) => {
+      // Unauthenticated flood receives 401 and cannot drain Alice's AI bucket
+      const unauth = await fetch(`${baseUrl}/api/agents/verify-ownership`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(unauth.status, 401);
+
+      const validBody = JSON.stringify({
+        questions: ['What color lining is inside?'],
+        answers: ['Neon orange nylon lining'],
+        hiddenCharacteristics: 'Neon orange inner nylon lining',
+      });
+
+      const aliceFirst = await fetch(`${baseUrl}/api/agents/verify-ownership`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokenUserA}`, 'Content-Type': 'application/json' },
+        body: validBody,
+      });
+      assert.equal(aliceFirst.status, 200);
+
+      const aliceSecond = await fetch(`${baseUrl}/api/agents/verify-ownership`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokenUserA}`, 'Content-Type': 'application/json' },
+        body: validBody,
+      });
+      assert.equal(aliceSecond.status, 429);
+
+      // Bob retains independent quota despite Alice hitting 429 on the same IP
+      const bobFirst = await fetch(`${baseUrl}/api/agents/verify-ownership`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokenUserB}`, 'Content-Type': 'application/json' },
+        body: validBody,
+      });
+      assert.equal(bobFirst.status, 200);
+
+      // Vercel serverless rewrite stripped prefix compatibility
+      const rootHealth = await fetch(`${baseUrl}/health`);
+      assert.equal(rootHealth.status, 200);
+    });
+  });
+});
+
+test('sanitizePublicApiError redacts internal error traces while preserving actionable client guidance', () => {
+  assert.match(
+    sanitizePublicApiError(new Error('GEMINI_API_KEY_MISSING: internal path'), 'Fallback'),
+    /not configured/
+  );
+  assert.match(
+    sanitizePublicApiError(new Error('429 RESOURCE_EXHAUSTED quota'), 'Fallback'),
+    /rate limit/
+  );
+  assert.equal(
+    sanitizePublicApiError(
+      new Error('FetchError: ECONNREFUSED 10.0.0.1:8080 secret-token'),
+      'Semantic matching failed.'
+    ),
+    'Semantic matching failed.'
+  );
+  assert.equal(
+    sanitizePublicApiError(
+      new Error('Invalid image binary header'),
+      'Image Detective analysis failed.'
+    ),
+    'Invalid image binary header'
+  );
 });

@@ -78,3 +78,24 @@ export function mapGeminiErrorStatus(err: unknown): number {
   if (msg.includes('503') || msg.includes('UNAVAILABLE')) return 503;
   return 502;
 }
+
+export function sanitizePublicApiError(err: unknown, fallbackMessage: string): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('GEMINI_API_KEY_MISSING')) {
+    return 'AI service is temporarily unavailable because the server Gemini API key is not configured.';
+  }
+  if (
+    msg.includes('Invalid image') ||
+    msg.includes('Image size') ||
+    msg.includes('Unsupported mimeType')
+  ) {
+    return msg;
+  }
+  if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+    return 'AI service rate limit reached. Please wait briefly before retrying.';
+  }
+  if (msg.includes('503') || msg.includes('UNAVAILABLE')) {
+    return 'AI service is temporarily unavailable. Deterministic matching remains active.';
+  }
+  return fallbackMessage;
+}

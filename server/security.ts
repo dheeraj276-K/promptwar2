@@ -166,12 +166,56 @@ export async function requireFirebaseAuth(
   }
 }
 
-export function createRateLimiter(options: { windowMs: number; maxRequests: number }) {
+export interface RateLimiterOptions {
+  windowMs: number;
+  maxRequests: number;
+  keyPrefix?: string;
+  keyExtractor?: (req: AuthenticatedRequest) => string;
+}
+
+async function incrementUpstashBucket(
+  url: string,
+  token: string,
+  bucketKey: string,
+  windowMs: number
+): Promise<{ count: number; ttlMs: number } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    const endpoint = `${url.replace(/\/$/, '')}/pipeline`;
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', bucketKey],
+        ['PEXPIRE', bucketKey, String(windowMs), 'NX'],
+        ['PTTL', bucketKey],
+      ]),
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    const payload = (await resp.json()) as Array<{ result?: unknown }>;
+    const count = Number(payload?.[0]?.result);
+    const rawTtl = Number(payload?.[2]?.result);
+    if (!Number.isFinite(count) || count < 1) return null;
+    const ttlMs = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : windowMs;
+    return { count, ttlMs };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function createRateLimiter(options: RateLimiterOptions) {
   const buckets = new Map<string, number[]>();
   const MAX_TRACKED_KEYS = 2000;
+  const prefix = options.keyPrefix || 'rl';
 
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const key = req.ip || req.socket?.remoteAddress || 'unknown';
+  const applyInMemoryRateLimit = (key: string, res: Response, next: NextFunction): void => {
     const now = Date.now();
 
     if (buckets.size > MAX_TRACKED_KEYS) {
@@ -206,6 +250,53 @@ export function createRateLimiter(options: { windowMs: number; maxRequests: numb
       String(Math.max(0, options.maxRequests - history.length))
     );
     next();
+  };
+
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    const baseKey = options.keyExtractor
+      ? options.keyExtractor(req)
+      : req.ip || req.socket?.remoteAddress || 'unknown';
+    const memoryKey = `${prefix}:${baseKey}`;
+
+    const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
+    const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+
+    if (!upstashUrl || !upstashToken) {
+      applyInMemoryRateLimit(memoryKey, res, next);
+      return;
+    }
+
+    const now = Date.now();
+    const windowSlot = Math.floor(now / options.windowMs);
+    const bucketKey = `${memoryKey}:${windowSlot}`;
+
+    void incrementUpstashBucket(upstashUrl, upstashToken, bucketKey, options.windowMs).then(
+      (distributed) => {
+        if (!distributed) {
+          applyInMemoryRateLimit(memoryKey, res, next);
+          return;
+        }
+        const resetSec = Math.ceil((now + distributed.ttlMs) / 1000);
+        res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
+        res.setHeader('X-RateLimit-Reset', String(resetSec));
+
+        if (distributed.count > options.maxRequests) {
+          const retryAfterSec = Math.max(1, Math.ceil(distributed.ttlMs / 1000));
+          res.setHeader('X-RateLimit-Remaining', '0');
+          res.setHeader('Retry-After', String(retryAfterSec));
+          res.status(429).json({
+            error: 'Rate limit exceeded for this endpoint. Please wait briefly before retrying.',
+          });
+          return;
+        }
+
+        res.setHeader(
+          'X-RateLimit-Remaining',
+          String(Math.max(0, options.maxRequests - distributed.count))
+        );
+        next();
+      }
+    );
   };
 }
 

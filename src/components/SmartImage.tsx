@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Package } from 'lucide-react';
+import { sanitizeSafeImageSrc } from '../services/apiClient';
 
 interface SmartImageProps {
   src?: string;
@@ -10,8 +11,9 @@ interface SmartImageProps {
 
 export function SmartImage({ src, alt, className = '', fallbackLabel }: SmartImageProps) {
   const [failed, setFailed] = useState(false);
+  const safeSrc = sanitizeSafeImageSrc(src);
 
-  if (!src || failed) {
+  if (!safeSrc || failed) {
     return (
       <div
         role="img"
@@ -28,7 +30,7 @@ export function SmartImage({ src, alt, className = '', fallbackLabel }: SmartIma
 
   return (
     <img
-      src={src}
+      src={safeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading="lazy"

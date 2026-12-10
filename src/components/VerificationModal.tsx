@@ -8,6 +8,7 @@ import {
   ReportPrivateDetails,
   VerificationRequest,
 } from '../types/domain';
+import { authorizedApiRequest } from '../services/apiClient';
 import { fetchReportPrivateDetails } from '../services/firestoreService';
 import {
   buildVerificationQuestions,
@@ -136,32 +137,28 @@ export function VerificationModal({
       let aiAssessment = '';
 
       if (user) {
-        const token = await user.getIdToken();
-        const res = await fetch('/api/agents/verify-ownership', {
+        const result = await authorizedApiRequest<{
+          deterministicScore: number;
+          recommendation: VerificationRequest['recommendation'];
+          aiAssessment: string;
+        }>({
+          url: '/api/agents/verify-ownership',
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
+          user,
+          body: {
             questions,
             answers,
             ...secretContext,
-          }),
+          },
+          timeoutMs: 18_000,
         });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            deterministicScore: number;
-            recommendation: VerificationRequest['recommendation'];
-            aiAssessment: string;
-          };
-          deterministicScore = data.deterministicScore;
-          recommendation = data.recommendation;
-          aiAssessment = data.aiAssessment;
-        } else if (res.status === 401 || res.status === 403) {
-          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+        if (result.ok && result.data) {
+          deterministicScore = result.data.deterministicScore;
+          recommendation = result.data.recommendation;
+          aiAssessment = result.data.aiAssessment;
+        } else if (result.status === 401 || result.status === 403) {
           throw new Error(
-            errPayload.error || 'Authentication expired. Please sign in again to submit.'
+            result.error || 'Authentication expired. Please sign in again to submit.'
           );
         }
       }
@@ -245,6 +242,17 @@ export function VerificationModal({
       setSubmitting(false);
     }
   };
+
+  const adminPrivateEval =
+    existingVerification &&
+    (isAdmin || foundReport?.reporterId === currentUid) &&
+    effectiveFoundPrivate?.hiddenCharacteristics
+      ? evaluateVerificationAnswers(existingVerification.answers, {
+          hiddenCharacteristics: effectiveFoundPrivate.hiddenCharacteristics,
+          brandOrModel: foundReport?.brandOrModel || foundReport?.aiMetadata?.brandOrModel,
+          primaryColor: foundReport?.primaryColor || foundReport?.aiMetadata?.primaryColor,
+        })
+      : null;
 
   return (
     <div
@@ -352,6 +360,17 @@ export function VerificationModal({
               </div>
               {existingVerification.aiAssessment && (
                 <p className="text-slate-700">{existingVerification.aiAssessment}</p>
+              )}
+              {adminPrivateEval && (
+                <div className="mt-2 pt-2 border-t border-slate-200 text-slate-800 space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-blue-900">
+                    <span>Isolated Private-Intake Alignment (Admin / Finder Check)</span>
+                    <span className="font-mono tabular-nums">
+                      {adminPrivateEval.deterministicScore}% · {adminPrivateEval.recommendation}
+                    </span>
+                  </div>
+                  <p className="text-slate-600">{adminPrivateEval.reasons.join(' ')}</p>
+                </div>
               )}
             </div>
 

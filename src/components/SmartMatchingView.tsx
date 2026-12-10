@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { GitCompare, ShieldAlert, Sparkles } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { ItemReport, MatchRecord } from '../types/domain';
+import { ITEM_CATEGORIES, ItemReport, MatchRecord } from '../types/domain';
 import {
   DEFAULT_MATCHING_WEIGHTS,
   evaluateDeterministicMatch,
+  isMatchWithinTimeWindow,
+  type MatchTimeWindow,
   type MatchingWeights,
 } from '../utils/matchingEngine';
 import { formatDistance } from '../utils/locationIntelligence';
@@ -30,6 +32,8 @@ export function SmartMatchingView({
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<string | null>(null);
   const [minScoreFilter, setMinScoreFilter] = useState<number>(0);
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [timeWindowFilter, setTimeWindowFilter] = useState<MatchTimeWindow>('all');
 
   const reportById = useMemo(() => {
     const dict: Record<string, ItemReport> = {};
@@ -65,8 +69,20 @@ export function SmartMatchingView({
         };
       })
       .filter((entry) => entry.match.score >= minScoreFilter)
+      .filter((entry) => {
+        if (categoryFilter === 'all') return true;
+        return entry.lost?.category === categoryFilter || entry.found?.category === categoryFilter;
+      })
+      .filter((entry) =>
+        isMatchWithinTimeWindow(
+          entry.lost?.dateTime,
+          entry.found?.dateTime,
+          entry.match.createdAtMs,
+          timeWindowFilter
+        )
+      )
       .sort((a, b) => b.match.score - a.match.score);
-  }, [matches, reportById, weights, minScoreFilter]);
+  }, [matches, reportById, weights, minScoreFilter, categoryFilter, timeWindowFilter]);
 
   const handleScanClick = async () => {
     setScanning(true);
@@ -127,7 +143,7 @@ export function SmartMatchingView({
         </div>
       )}
 
-      {/* Configurable Initial Weights */}
+      {/* Configurable Initial Weights & Match Filters */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -135,57 +151,107 @@ export function SmartMatchingView({
               Configurable Matching Weights (Initial Heuristic Model)
             </h3>
             <p className="text-xs text-slate-600">
-              Adjust relative factor importance to inspect how candidate scores respond.
+              Adjust relative factor importance, category, or timeframe to inspect how candidate
+              scores respond.
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <label htmlFor="min-score-filter" className="text-xs font-medium text-slate-600">
-              Min Score: <span className="font-mono tabular-nums">{minScoreFilter}%</span>
-            </label>
-            <input
-              id="min-score-filter"
-              type="range"
-              min={0}
-              max={80}
-              step={5}
-              value={minScoreFilter}
-              onChange={(e) => setMinScoreFilter(Number(e.target.value))}
-              className="w-28"
-            />
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <label htmlFor="match-category-filter" className="sr-only">
+                Filter matches by category
+              </label>
+              <select
+                id="match-category-filter"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="all">All Categories</option>
+                {ITEM_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="match-time-filter" className="sr-only">
+                Filter matches by timeframe
+              </label>
+              <select
+                id="match-time-filter"
+                value={timeWindowFilter}
+                onChange={(e) => setTimeWindowFilter(e.target.value as MatchTimeWindow)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                <option value="all">All Dates</option>
+                <option value="24h">Last 24 Hours</option>
+                <option value="7d">Last 7 Days</option>
+                <option value="30d">Last 30 Days</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="min-score-filter" className="text-xs font-medium text-slate-600">
+                Min Score: <span className="font-mono tabular-nums">{minScoreFilter}%</span>
+              </label>
+              <input
+                id="min-score-filter"
+                type="range"
+                min={0}
+                max={80}
+                step={5}
+                value={minScoreFilter}
+                aria-valuetext={`${minScoreFilter} percent minimum`}
+                onChange={(e) => setMinScoreFilter(Number(e.target.value))}
+                className="w-24"
+              />
+            </div>
             <button
               type="button"
-              onClick={() => setWeights(DEFAULT_MATCHING_WEIGHTS)}
+              onClick={() => {
+                setWeights(DEFAULT_MATCHING_WEIGHTS);
+                setCategoryFilter('all');
+                setTimeWindowFilter('all');
+                setMinScoreFilter(0);
+              }}
               className="text-xs font-medium text-blue-700 hover:underline"
             >
-              Reset Weights
+              Reset Filters &amp; Weights
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          {weightEntries.map(({ key, label }) => (
-            <div key={key} className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="font-medium text-slate-700 truncate">{label}</span>
-                <span className="font-mono tabular-nums text-slate-900 font-semibold">
-                  {Math.round(weights[key] * 100)}%
-                </span>
+          {weightEntries.map(({ key, label }) => {
+            const pct = Math.round(weights[key] * 100);
+            const sliderId = `weight-slider-${key}`;
+            return (
+              <div key={key} className="bg-slate-50 border border-slate-200 rounded-lg p-3">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <label htmlFor={sliderId} className="font-medium text-slate-700 truncate">
+                    {label}
+                  </label>
+                  <span className="font-mono tabular-nums text-slate-900 font-semibold">
+                    {pct}%
+                  </span>
+                </div>
+                <input
+                  id={sliderId}
+                  type="range"
+                  aria-valuetext={`${pct} percent`}
+                  min={0}
+                  max={50}
+                  step={5}
+                  value={pct}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) / 100;
+                    setWeights((prev) => ({ ...prev, [key]: val }));
+                  }}
+                  className="w-full"
+                />
               </div>
-              <input
-                type="range"
-                aria-label={`${label} weight`}
-                min={0}
-                max={50}
-                step={5}
-                value={Math.round(weights[key] * 100)}
-                onChange={(e) => {
-                  const val = Number(e.target.value) / 100;
-                  setWeights((prev) => ({ ...prev, [key]: val }));
-                }}
-                className="w-full"
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

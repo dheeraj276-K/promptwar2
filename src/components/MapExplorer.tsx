@@ -27,6 +27,7 @@ import {
   ItemReport,
   MatchRecord,
 } from '../types/domain';
+import { authorizedApiRequest } from '../services/apiClient';
 import {
   applyPublicLocationPrivacy,
   calculateDistanceMeters,
@@ -358,23 +359,19 @@ export function MapExplorer({
       return;
     }
     try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/geocode?address=${encodeURIComponent(q)}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+      const result = await authorizedApiRequest<{
+        formattedAddress?: string;
+        location?: { lat: number; lng: number };
+      }>({
+        url: `/api/geocode?address=${encodeURIComponent(q)}`,
+        user,
+        timeoutMs: 10_000,
       });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          formattedAddress?: string;
-          location?: { lat: number; lng: number };
-        };
-        if (data.location) {
-          setMapCenter(data.location);
-          setReferencePoint(data.location);
-          setMapZoom(16);
-          setLocationNotice(`Centered on ${data.formattedAddress || q}.`);
-        }
+      if (result.ok && result.data?.location) {
+        setMapCenter(result.data.location);
+        setReferencePoint(result.data.location);
+        setMapZoom(16);
+        setLocationNotice(`Centered on ${result.data.formattedAddress || q}.`);
       }
     } catch {
       // Filtering list locally still works

@@ -339,3 +339,28 @@ export function evaluateDeterministicMatch(
     explanation,
   };
 }
+
+export type MatchTimeWindow = 'all' | '24h' | '7d' | '30d';
+
+export function isMatchWithinTimeWindow(
+  lostDateTime: string | undefined,
+  foundDateTime: string | undefined,
+  fallbackCreatedAtMs: number,
+  windowFilter: MatchTimeWindow,
+  nowMs: number = Date.now()
+): boolean {
+  if (windowFilter === 'all') return true;
+  const maxAgeMs =
+    windowFilter === '24h'
+      ? 24 * 60 * 60 * 1000
+      : windowFilter === '7d'
+        ? 7 * 24 * 60 * 60 * 1000
+        : 30 * 24 * 60 * 60 * 1000;
+
+  const timestamps = [lostDateTime, foundDateTime]
+    .map((val) => (val ? Date.parse(val) : Number.NaN))
+    .filter((ms) => !Number.isNaN(ms));
+
+  const latestMs = timestamps.length > 0 ? Math.max(...timestamps) : fallbackCreatedAtMs;
+  return nowMs - latestMs <= maxAgeMs;
+}

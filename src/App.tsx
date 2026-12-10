@@ -1,5 +1,4 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertTriangle,
   Bell,
@@ -15,9 +14,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { auth, signInWithGoogle, signOutUser } from './firebase';
 import {
-  AuditLog,
   ItemCategory,
   ItemReport,
   MatchRecord,
@@ -27,28 +24,14 @@ import {
   ReportStatus,
   VerificationRequest,
 } from './types/domain';
-import {
-  createDemoMatches,
-  DEMO_AUDIT_LOGS,
-  DEMO_FOUND_REPORTS,
-  DEMO_LOST_REPORTS,
-  DEMO_NOTIFICATIONS,
-  DEMO_PRIVATE_DETAILS,
-  DEMO_RECOVERIES,
-  DEMO_USER,
-  DEMO_VERIFICATIONS,
-} from './data/demoSeed';
+import { DEMO_USER } from './data/demoSeed';
+import { useToast } from './hooks/useToast';
+import { useWorkspaceAuth } from './hooks/useWorkspaceAuth';
+import { authorizedApiRequest } from './services/apiClient';
 import {
   applyAdminVerificationDecision,
   createFirestoreReport,
   createNotificationInFirestore,
-  ensureUserProfile,
-  fetchAuditLogs,
-  fetchCampusReports,
-  fetchRecoveryRecords,
-  fetchUserMatches,
-  fetchUserNotifications,
-  fetchVerificationRequests,
   markNotificationRead,
   saveMatchToFirestore,
   submitVerificationAndMarkMatch,
@@ -125,39 +108,55 @@ export default function App() {
     return 'landing';
   });
 
-  const [user, setUser] = useState<User | null>(null);
-  const [userRole, setUserRole] = useState<'student' | 'admin'>('student');
-  const [isSigningIn, setIsSigningIn] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [demoAdminActive, setDemoAdminActive] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Google Maps Case A Quota / Auth Failure Sticky Banner State
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [quotaDismissed, setQuotaDismissed] = useState(false);
 
-  // Domain Data State (Demo Sandbox by default until user signs in with Firebase)
-  const [lostReports, setLostReports] = useState<ItemReport[]>(DEMO_LOST_REPORTS);
-  const [foundReports, setFoundReports] = useState<ItemReport[]>(DEMO_FOUND_REPORTS);
-  const [matches, setMatches] = useState<MatchRecord[]>(() => createDemoMatches());
-  const [verifications, setVerifications] = useState<VerificationRequest[]>(DEMO_VERIFICATIONS);
-  const [notifications, setNotifications] = useState<NotificationRecord[]>(DEMO_NOTIFICATIONS);
-  const [recoveries, setRecoveries] = useState<RecoveryRecord[]>(DEMO_RECOVERIES);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(DEMO_AUDIT_LOGS);
-  const [demoPrivateMap, setDemoPrivateMap] =
-    useState<Record<string, ReportPrivateDetails>>(DEMO_PRIVATE_DETAILS);
-
-  // Active modals
+  // Active modals & toast notifications
   const [selectedReport, setSelectedReport] = useState<ItemReport | null>(null);
   const [verificationMatch, setVerificationMatch] = useState<MatchRecord | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { toastMessage, showToast, dismissToast } = useToast(4500);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 4500);
+  const handleAuthenticatedEnter = useCallback(() => {
+    setActiveView((prev) => (prev === 'landing' ? 'dashboard' : prev));
   }, []);
+
+  const handleSignedOutView = useCallback(() => {
+    setActiveView('landing');
+  }, []);
+
+  const {
+    user,
+    userRole,
+    isSigningIn,
+    authError,
+    demoAdminActive,
+    setDemoAdminActive,
+    handleGoogleSignIn,
+    handleSignOut,
+    lostReports,
+    setLostReports,
+    foundReports,
+    setFoundReports,
+    matches,
+    setMatches,
+    verifications,
+    setVerifications,
+    notifications,
+    setNotifications,
+    recoveries,
+    setRecoveries,
+    setAuditLogs,
+    auditLogs,
+    demoPrivateMap,
+    setDemoPrivateMap,
+  } = useWorkspaceAuth({
+    showToast,
+    onAuthenticatedEnter: handleAuthenticatedEnter,
+    onSignedOut: handleSignedOutView,
+  });
 
   // Tier 1 Google Maps Platform Quota Exceeded Listener
   useEffect(() => {
@@ -179,87 +178,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileMenuOpen]);
 
-  // Load live Firestore workspace data when authenticated
-  const hydrateLiveData = useCallback(
-    async (firebaseUser: User, role: 'student' | 'admin') => {
-      try {
-        const isAdmin = role === 'admin';
-        const [liveLost, liveFound, liveMatches, liveNotifs, liveVerifs, liveRecs, liveAudits] =
-          await Promise.all([
-            fetchCampusReports('lost'),
-            fetchCampusReports('found'),
-            fetchUserMatches(firebaseUser.uid, isAdmin),
-            fetchUserNotifications(firebaseUser.uid),
-            fetchVerificationRequests(firebaseUser.uid, isAdmin),
-            fetchRecoveryRecords(firebaseUser.uid, isAdmin),
-            isAdmin ? fetchAuditLogs() : Promise.resolve([]),
-          ]);
-
-        setLostReports(liveLost);
-        setFoundReports(liveFound);
-        setMatches(liveMatches);
-        setNotifications(liveNotifs);
-        setVerifications(liveVerifs);
-        setRecoveries(liveRecs);
-        setAuditLogs(liveAudits);
-      } catch (err) {
-        showToast(
-          err instanceof Error ? 'Loaded workspace with partial sync.' : 'Failed to sync Firestore.'
-        );
-      }
-    },
-    [showToast]
-  );
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      if (nextUser) {
-        try {
-          const role = await ensureUserProfile(nextUser);
-          setUserRole(role);
-          await hydrateLiveData(nextUser, role);
-          setActiveView((prev) => (prev === 'landing' ? 'dashboard' : prev));
-        } catch {
-          setUserRole('student');
-        }
-      } else {
-        setUserRole('student');
-        setLostReports(DEMO_LOST_REPORTS);
-        setFoundReports(DEMO_FOUND_REPORTS);
-        setMatches(createDemoMatches());
-        setVerifications(DEMO_VERIFICATIONS);
-        setNotifications(DEMO_NOTIFICATIONS);
-        setRecoveries(DEMO_RECOVERIES);
-        setAuditLogs(DEMO_AUDIT_LOGS);
-        setDemoPrivateMap(DEMO_PRIVATE_DETAILS);
-      }
-    });
-    return () => unsubscribe();
-  }, [hydrateLiveData]);
-
-  const handleGoogleSignIn = async () => {
-    setAuthError(null);
-    setIsSigningIn(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Google Sign-In was cancelled or blocked by the browser.'
-      );
-    } finally {
-      setIsSigningIn(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    await signOutUser();
-    setDemoAdminActive(false);
-    setActiveView('landing');
-  };
-
   const currentUid = user?.uid || DEMO_USER.uid;
   const isAdminEffective = user ? userRole === 'admin' : demoAdminActive;
 
@@ -278,7 +196,7 @@ export default function App() {
       }
       setNotifications((prev) => [...created, ...prev]);
     },
-    [notifications, user]
+    [notifications, setNotifications, user]
   );
 
   // Report Submission Handler (both Live Firestore and Demo Sandbox)
@@ -415,23 +333,21 @@ export default function App() {
 
         if (user) {
           try {
-            const token = await user.getIdToken();
-            const res = await fetch('/api/agents/semantic-match', {
+            const result = await authorizedApiRequest<{
+              score?: number;
+              confidence?: MatchRecord['confidence'];
+              aiExplanation?: string;
+              matchingCharacteristics?: string[];
+              differences?: string[];
+            }>({
+              url: '/api/agents/semantic-match',
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({ lostReport: lost, foundReport: found, weights }),
+              user,
+              body: { lostReport: lost, foundReport: found, weights },
+              timeoutMs: 18_000,
             });
-            if (res.ok) {
-              const data = (await res.json()) as {
-                score?: number;
-                confidence?: MatchRecord['confidence'];
-                aiExplanation?: string;
-                matchingCharacteristics?: string[];
-                differences?: string[];
-              };
+            if (result.ok && result.data) {
+              const data = result.data;
               if (typeof data.score === 'number') finalScore = data.score;
               if (data.confidence) confidence = data.confidence;
               if (data.aiExplanation) explanation = data.aiExplanation;
@@ -958,7 +874,7 @@ export default function App() {
                 <span>{toastMessage}</span>
                 <button
                   type="button"
-                  onClick={() => setToastMessage(null)}
+                  onClick={dismissToast}
                   aria-label="Dismiss message"
                   className="text-slate-300 hover:text-white"
                 >
