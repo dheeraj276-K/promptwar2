@@ -803,12 +803,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('notifications')}
-                aria-label={`Notifications (${unreadCount} unread)`}
-                className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 inline-flex items-center"
               >
                 <Bell className="w-4 h-4" aria-hidden="true" />
+                <span className="sr-only">Notifications ({unreadCount} unread)</span>
                 {unreadCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 bg-blue-700 text-white text-[10px] font-mono rounded-full w-4 h-4 flex items-center justify-center">
+                  <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 bg-blue-700 text-white text-[10px] font-mono rounded-full w-4 h-4 flex items-center justify-center">
                     {unreadCount}
                   </span>
                 )}

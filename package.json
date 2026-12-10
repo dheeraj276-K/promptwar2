@@ -13,10 +13,12 @@
     "lint:rules": "eslint firestore.rules",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:rules": "tsx --test firestore.rules.test.ts",
-    "test:security": "tsx --test firestore.rules.test.ts",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-lost-and-found \"tsx --test firestore.rules.test.ts\"",
+    "test:security": "npm run test:rules",
+    "test:a11y": "tsx --test tests/accessibility.test.ts",
+    "test:unit": "tsx --test src/utils/*.test.ts server/*.test.ts",
     "test": "tsx --test src/utils/*.test.ts server/*.test.ts firestore.rules.test.ts",
-    "test:coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-reporter=spec src/utils/*.test.ts server/*.test.ts firestore.rules.test.ts"
+    "test:coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-reporter=spec src/utils/*.test.ts server/*.test.ts"
   },
   "dependencies": {
     "@eslint/js": "^9.39.5",
@@ -50,6 +52,7 @@
     "@types/react-dom": "^19.3.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "esbuild": "^0.28.2",
+    "playwright": "^1.65.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
