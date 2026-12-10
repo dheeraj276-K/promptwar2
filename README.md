@@ -39,16 +39,16 @@ University campuses handle hundreds of lost and found belongings each semester a
 
 ## 2. Requirement-to-Feature Mapping
 
-| Problem / Evaluation Requirement      | Implemented Feature & Module                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Multimodal Image Understanding**    | `server/agents/imageDetective.ts` + `src/components/ReportForm.tsx` — Client-side JPEG compression & SHA-256 hashing, server-side magic-byte check, and structured Gemini schema extraction (`category`, `primaryColor`, `brandOrModel`, `distinguishingMarks`, `privacyRedactionWarning`).                                                                     |
-| **Lost & Found Intake Workflows**     | `src/components/ReportForm.tsx` + `src/utils/validation.ts` — Full Lost and Found workflows with inline validation, duplicate-submission prevention, unique report codes (`LST-*` / `FND-*`), and campus zone coordinate quantization.                                                                                                                          |
-| **Intelligent Multi-Agent Matching**  | `src/utils/matchingEngine.ts` + `server/agents/semanticMatcher.ts` — Tunable 6-factor deterministic weighting (visual, description, category, traits, Haversine distance, timeline) blended (`70% / 30%`) with cached Gemini semantic comparison, plus Category & Timeframe filtering.                                                                         |
-| **Campus Geolocation & Mapping**      | `src/components/MapExplorer.tsx` + `src/components/LocationPicker.tsx` + `src/utils/locationIntelligence.ts` — Lazy-loaded `@vis.gl/react-google-maps` `AdvancedMarker` pins (Lost=Orange, Found=Green, Match=Blue, Recovered=Grey), Haversine proximity strip, browser geolocation with fallback, and paginated WCAG Directory List view.                      |
-| **Ownership Verification & Handover** | `src/components/VerificationModal.tsx` + `src/utils/verificationEngine.ts` + `server/agents/ownershipVerifier.ts` + `src/utils/recoveryCoordinator.ts` — Item-specific challenge questions without revealing hidden answers, prompt-injection defense, admin private-intake alignment check, handover code generation, and dual-party confirmation.           |
-| **Notifications & My Reports**        | `src/components/NotificationsView.tsx` + `src/components/MyReportsView.tsx` + `src/utils/notificationEngine.ts` — Deduplicated alert inbox with pagination, read-state tracking, report editing, and archiving confirmation dialogs.                                                                                                                            |
-| **Admin Console & Analytics**         | `src/components/AdminDashboardView.tsx` + `src/utils/analyticsEngine.ts` — Role-gated moderation queue (paginated), verification approval queue, audit trail (paginated), and real vs. demo metrics separated cleanly.                                                                                                                                          |
-| **API & Infrastructure Security**     | `server/security.ts`, `server/app.ts`, `firestore.rules`, `storage.rules` — Helmet headers, strict CORS allowlist, `express-rate-limit` (with optional Upstash Redis Store), Firebase RS256 verification before AI throttling, prototype pollution guards, per-route body caps, and verified Firebase Storage uploads.                                         |
+| Problem / Evaluation Requirement      | Implemented Feature & Module                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Multimodal Image Understanding**    | `server/agents/imageDetective.ts` + `src/components/ReportForm.tsx` — Client-side JPEG compression & SHA-256 hashing, server-side magic-byte check, and structured Gemini schema extraction (`category`, `primaryColor`, `brandOrModel`, `distinguishingMarks`, `privacyRedactionWarning`).                                                         |
+| **Lost & Found Intake Workflows**     | `src/components/ReportForm.tsx` + `src/utils/validation.ts` — Full Lost and Found workflows with inline validation, duplicate-submission prevention, unique report codes (`LST-*` / `FND-*`), and campus zone coordinate quantization.                                                                                                              |
+| **Intelligent Multi-Agent Matching**  | `src/utils/matchingEngine.ts` + `server/agents/semanticMatcher.ts` — Tunable 6-factor deterministic weighting (visual, description, category, traits, Haversine distance, timeline) blended (`70% / 30%`) with cached Gemini semantic comparison, plus Category & Timeframe filtering.                                                              |
+| **Campus Geolocation & Mapping**      | `src/components/MapExplorer.tsx` + `src/components/LocationPicker.tsx` + `src/utils/locationIntelligence.ts` — Lazy-loaded `@vis.gl/react-google-maps` `AdvancedMarker` pins (Lost=Orange, Found=Green, Match=Blue, Recovered=Grey), Haversine proximity strip, browser geolocation with fallback, and paginated WCAG Directory List view.          |
+| **Ownership Verification & Handover** | `src/components/VerificationModal.tsx` + `src/utils/verificationEngine.ts` + `server/agents/ownershipVerifier.ts` + `src/utils/recoveryCoordinator.ts` — Item-specific challenge questions without revealing hidden answers, prompt-injection defense, admin private-intake alignment check, handover code generation, and dual-party confirmation. |
+| **Notifications & My Reports**        | `src/components/NotificationsView.tsx` + `src/components/MyReportsView.tsx` + `src/utils/notificationEngine.ts` — Deduplicated alert inbox with pagination, read-state tracking, report editing, and archiving confirmation dialogs.                                                                                                                |
+| **Admin Console & Analytics**         | `src/components/AdminDashboardView.tsx` + `src/utils/analyticsEngine.ts` — Role-gated moderation queue (paginated), verification approval queue, audit trail (paginated), and real vs. demo metrics separated cleanly.                                                                                                                              |
+| **API & Infrastructure Security**     | `server/security.ts`, `server/app.ts`, `firestore.rules`, `storage.rules` — Helmet headers, strict CORS allowlist, `express-rate-limit` (with optional Upstash Redis Store), Firebase RS256 verification before AI throttling, prototype pollution guards, per-route body caps, and verified Firebase Storage uploads.                              |
 
 ---
 
@@ -105,13 +105,13 @@ University campuses handle hundreds of lost and found belongings each semester a
 
 All protected endpoints require `Authorization: Bearer <Firebase ID Token>` with a verified email (`email_verified: true`) and enforce per-UID throttling (`25 req/min`) plus global IP throttling (`120 req/min`).
 
-| Method & Path                  | Auth Required | Payload Limit | Purpose                                                                            |
-| ------------------------------ | ------------- | ------------- | ---------------------------------------------------------------------------------- |
-| `GET /api/health`              | Public        | —             | Returns service health, storage backend (`firebase-storage`), and key availability |
-| `POST /api/agents/image-detective` | Yes (RS256) | `6mb`       | Magic-byte validated Gemini visual extraction with SHA-256 24h deduplication cache |
-| `POST /api/agents/semantic-match`  | Yes (RS256) | `100kb`     | Deterministic + Gemini semantic compatibility scoring (`< 25` deterministic gate)  |
-| `POST /api/agents/verify-ownership`| Yes (RS256) | `100kb`     | Evaluates claimant proof against isolated hidden characteristics                   |
-| `GET /api/geocode?address=...` | Yes (RS256)   | Query string  | Server-side Google Maps Geocoding proxy keeping `GOOGLE_MAPS_SERVER_API_KEY` secret |
+| Method & Path                       | Auth Required | Payload Limit | Purpose                                                                             |
+| ----------------------------------- | ------------- | ------------- | ----------------------------------------------------------------------------------- |
+| `GET /api/health`                   | Public        | —             | Returns service health, storage backend (`firebase-storage`), and key availability  |
+| `POST /api/agents/image-detective`  | Yes (RS256)   | `6mb`         | Magic-byte validated Gemini visual extraction with SHA-256 24h deduplication cache  |
+| `POST /api/agents/semantic-match`   | Yes (RS256)   | `100kb`       | Deterministic + Gemini semantic compatibility scoring (`< 25` deterministic gate)   |
+| `POST /api/agents/verify-ownership` | Yes (RS256)   | `100kb`       | Evaluates claimant proof against isolated hidden characteristics                    |
+| `GET /api/geocode?address=...`      | Yes (RS256)   | Query string  | Server-side Google Maps Geocoding proxy keeping `GOOGLE_MAPS_SERVER_API_KEY` secret |
 
 ---
 
@@ -162,16 +162,16 @@ The Express + Vite dev server runs at `http://localhost:3000`.
 
 ### Environment Variables (`.env.example`)
 
-| Variable                                               | Purpose                                                                     |
-| ------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`                                       | Server-side Gemini API key (never bundled to browser)                       |
-| `GEMINI_MODEL`                                         | Active supported model ID (`gemini-2.5-flash` default)                      |
-| `APP_URL`                                              | Primary application origin for CORS & redirects                             |
-| `ALLOWED_ORIGINS`                                      | Comma-separated extra allowed CORS origins (e.g. `https://promptwar10.vercel.app`) |
-| `FIREBASE_PROJECT_ID`                                  | Firebase project ID override for serverless RS256 token verification        |
-| `VITE_GOOGLE_MAPS_API_KEY`                             | Browser Google Maps JS API key (HTTP-referrer restricted)                   |
-| `GOOGLE_MAPS_SERVER_API_KEY`                           | Server-side key for `/api/geocode` REST proxy                               |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`  | Optional distributed rate-limiter backend for multi-instance deployments    |
+| Variable                                              | Purpose                                                                            |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`                                      | Server-side Gemini API key (never bundled to browser)                              |
+| `GEMINI_MODEL`                                        | Active supported model ID (`gemini-2.5-flash` default)                             |
+| `APP_URL`                                             | Primary application origin for CORS & redirects                                    |
+| `ALLOWED_ORIGINS`                                     | Comma-separated extra allowed CORS origins (e.g. `https://promptwar10.vercel.app`) |
+| `FIREBASE_PROJECT_ID`                                 | Firebase project ID override for serverless RS256 token verification               |
+| `VITE_GOOGLE_MAPS_API_KEY`                            | Browser Google Maps JS API key (HTTP-referrer restricted)                          |
+| `GOOGLE_MAPS_SERVER_API_KEY`                          | Server-side key for `/api/geocode` REST proxy                                      |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional distributed rate-limiter backend for multi-instance deployments           |
 
 ### Vercel Deployment & Manual Remote Steps
 
