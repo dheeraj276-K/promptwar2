@@ -1,0 +1,475 @@
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import type { User } from 'firebase/auth';
+import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase';
+import type {
+  AiImageMetadata,
+  AuditLog,
+  ItemReport,
+  MatchRecord,
+  NotificationRecord,
+  RecoveryRecord,
+  ReportPrivateDetails,
+  ReportStatus,
+  ReportType,
+  VerificationRequest,
+} from '../types/domain';
+import { applyPublicLocationPrivacy } from '../utils/locationIntelligence';
+import { generateReportCode, sanitizeText, type ReportFormInput } from '../utils/validation';
+
+function tsToMs(val: unknown): number {
+  if (val instanceof Timestamp) return val.toMillis();
+  if (typeof val === 'number') return val;
+  return Date.now();
+}
+
+export async function ensureUserProfile(user: User): Promise<'student' | 'admin'> {
+  const userRef = doc(db, 'users', user.uid);
+  const privateRef = doc(db, 'users', user.uid, 'private', 'profile');
+  const isBootstrappedAdmin = user.email === 'dheerajkataru2007@gmail.com' && user.emailVerified;
+
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      await setDoc(userRef, {
+        uid: user.uid,
+        displayName: sanitizeText(user.displayName || user.email?.split('@')[0] || 'Campus User', 80),
+        role: 'student',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const privSnap = await getDoc(privateRef);
+    if (!privSnap.exists()) {
+      await setDoc(privateRef, {
+        uid: user.uid,
+        email: sanitizeText(user.email || '', 160),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (isBootstrappedAdmin) return 'admin';
+    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+    return adminSnap.exists() ? 'admin' : 'student';
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+  }
+}
+
+export async function uploadReportImage(
+  file: File,
+  compressedBase64: string,
+  user: User
+): Promise<string> {
+  const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  try {
+    const storageRef = ref(storage, `reports/${user.uid}/${safeName}`);
+    const binary = atob(compressedBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    await uploadBytes(storageRef, bytes, { contentType: 'image/jpeg' });
+    return await getDownloadURL(storageRef);
+  } catch {
+    // Fallback to secure server-side upload endpoint when Firebase Storage rules are not initialized
+    const token = await user.getIdToken();
+    const res = await fetch('/api/uploads', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ imageBase64: compressedBase64 }),
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(payload.error || 'Image upload failed.');
+    }
+    const data = (await res.json()) as { url: string };
+    return data.url;
+  }
+}
+
+export async function createFirestoreReport(params: {
+  user: User;
+  input: ReportFormInput;
+  imageUrl?: string;
+  imageHash?: string;
+  aiMetadata?: AiImageMetadata;
+}): Promise<ItemReport> {
+  const colName = params.input.type === 'lost' ? 'lostReports' : 'foundReports';
+  const reportCode = generateReportCode(params.input.type);
+  const approx = applyPublicLocationPrivacy(params.input.approximateLat, params.input.approximateLng);
+
+  const publicPayload: Record<string, unknown> = {
+    reportCode,
+    reporterId: params.user.uid,
+    reporterName: sanitizeText(params.user.displayName || params.user.email?.split('@')[0] || 'Student', 80),
+    itemName: sanitizeText(params.input.itemName, 120),
+    category: params.input.category,
+    description: sanitizeText(params.input.description, 1200),
+    dateTime: sanitizeText(params.input.dateTime, 40),
+    campusArea: sanitizeText(params.input.campusArea, 120),
+    approximateLat: approx.lat,
+    approximateLng: approx.lng,
+    status: 'open',
+    visibility: 'campus',
+    isDemo: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.imageUrl) publicPayload.imageUrl = sanitizeText(params.imageUrl, 500);
+  if (params.imageHash) publicPayload.imageHash = sanitizeText(params.imageHash, 128);
+  if (params.input.primaryColor) publicPayload.primaryColor = sanitizeText(params.input.primaryColor, 40);
+  if (params.input.brandOrModel) publicPayload.brandOrModel = sanitizeText(params.input.brandOrModel, 80);
+  if (params.aiMetadata) {
+    publicPayload.aiMetadata = {
+      category: sanitizeText(params.aiMetadata.category, 60),
+      objectType: sanitizeText(params.aiMetadata.objectType, 80),
+      primaryColor: sanitizeText(params.aiMetadata.primaryColor, 40),
+      secondaryColor: sanitizeText(params.aiMetadata.secondaryColor || '', 40),
+      shape: sanitizeText(params.aiMetadata.shape || '', 80),
+      brandOrModel: sanitizeText(params.aiMetadata.brandOrModel || 'Unknown', 80),
+      brandConfidence: params.aiMetadata.brandConfidence,
+      distinguishingMarks: (params.aiMetadata.distinguishingMarks || []).slice(0, 10).map((s) => sanitizeText(s, 120)),
+      visibleAccessories: (params.aiMetadata.visibleAccessories || []).slice(0, 10).map((s) => sanitizeText(s, 120)),
+      imageQuality: params.aiMetadata.imageQuality,
+      observedSummary: sanitizeText(params.aiMetadata.observedSummary, 400),
+    };
+  }
+
+  try {
+    const refDoc = await addDoc(collection(db, colName), publicPayload);
+    const privateRef = doc(db, colName, refDoc.id, 'private', 'details');
+    await setDoc(privateRef, {
+      reporterId: params.user.uid,
+      contactPreference: params.input.contactPreference,
+      contactValue: sanitizeText(params.input.contactValue || '', 120),
+      hiddenCharacteristics: sanitizeText(params.input.hiddenCharacteristics, 600),
+      storageLocation: sanitizeText(params.input.storageLocation || '', 200),
+      updatedAt: serverTimestamp(),
+    });
+
+    await writeAuditLog({
+      actorId: params.user.uid,
+      actorEmail: params.user.email || '',
+      action: `${params.input.type.toUpperCase()}_REPORT_CREATED`,
+      targetCollection: colName,
+      targetId: refDoc.id,
+      summary: `Created ${params.input.type} report ${reportCode} for ${params.input.itemName}`,
+    });
+
+    const nowMs = Date.now();
+    return {
+      id: refDoc.id,
+      type: params.input.type,
+      reportCode,
+      reporterId: params.user.uid,
+      reporterName: publicPayload.reporterName as string,
+      itemName: publicPayload.itemName as string,
+      category: params.input.category,
+      description: publicPayload.description as string,
+      imageUrl: params.imageUrl,
+      imageHash: params.imageHash,
+      aiMetadata: params.aiMetadata,
+      dateTime: publicPayload.dateTime as string,
+      campusArea: publicPayload.campusArea as string,
+      approximateLat: approx.lat,
+      approximateLng: approx.lng,
+      primaryColor: params.input.primaryColor,
+      brandOrModel: params.input.brandOrModel,
+      status: 'open',
+      visibility: 'campus',
+      isDemo: false,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, colName);
+  }
+}
+
+export async function fetchCampusReports(type: ReportType): Promise<ItemReport[]> {
+  const colName = type === 'lost' ? 'lostReports' : 'foundReports';
+  try {
+    const q = query(
+      collection(db, colName),
+      where('visibility', '==', 'campus'),
+      orderBy('createdAt', 'desc'),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        type,
+        reportCode: String(data.reportCode || ''),
+        reporterId: String(data.reporterId || ''),
+        reporterName: String(data.reporterName || 'Student'),
+        itemName: String(data.itemName || ''),
+        category: data.category,
+        description: String(data.description || ''),
+        imageUrl: data.imageUrl ? String(data.imageUrl) : undefined,
+        imageHash: data.imageHash ? String(data.imageHash) : undefined,
+        aiMetadata: data.aiMetadata,
+        dateTime: String(data.dateTime || ''),
+        campusArea: String(data.campusArea || ''),
+        approximateLat: Number(data.approximateLat || 0),
+        approximateLng: Number(data.approximateLng || 0),
+        primaryColor: data.primaryColor ? String(data.primaryColor) : undefined,
+        brandOrModel: data.brandOrModel ? String(data.brandOrModel) : undefined,
+        status: data.status as ReportStatus,
+        visibility: data.visibility,
+        isDemo: Boolean(data.isDemo),
+        createdAtMs: tsToMs(data.createdAt),
+        updatedAtMs: tsToMs(data.updatedAt),
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, colName);
+  }
+}
+
+export async function fetchReportPrivateDetails(
+  type: ReportType,
+  reportId: string
+): Promise<ReportPrivateDetails | null> {
+  const colName = type === 'lost' ? 'lostReports' : 'foundReports';
+  const pathStr = `${colName}/${reportId}/private/details`;
+  try {
+    const snap = await getDoc(doc(db, colName, reportId, 'private', 'details'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      reporterId: String(d.reporterId),
+      contactPreference: d.contactPreference,
+      contactValue: d.contactValue ? String(d.contactValue) : undefined,
+      hiddenCharacteristics: String(d.hiddenCharacteristics || ''),
+      storageLocation: d.storageLocation ? String(d.storageLocation) : undefined,
+      updatedAtMs: tsToMs(d.updatedAt),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, pathStr);
+  }
+}
+
+export async function updateReportStatus(
+  type: ReportType,
+  reportId: string,
+  status: ReportStatus
+): Promise<void> {
+  const colName = type === 'lost' ? 'lostReports' : 'foundReports';
+  try {
+    await updateDoc(doc(db, colName, reportId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `${colName}/${reportId}`);
+  }
+}
+
+export async function saveMatchToFirestore(match: Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>): Promise<string> {
+  try {
+    const docRef = await addDoc(collection(db, 'matches'), {
+      ...match,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return docRef.id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'matches');
+  }
+}
+
+export async function fetchUserMatches(uid: string, isAdmin: boolean): Promise<MatchRecord[]> {
+  try {
+    if (isAdmin) {
+      const q = query(collection(db, 'matches'), limit(60));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({
+        ...(d.data() as Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
+        id: d.id,
+        createdAtMs: tsToMs(d.data().createdAt),
+        updatedAtMs: tsToMs(d.data().updatedAt),
+      }));
+    }
+    const [lostSnap, foundSnap] = await Promise.all([
+      getDocs(query(collection(db, 'matches'), where('lostReporterId', '==', uid), limit(30))),
+      getDocs(query(collection(db, 'matches'), where('foundReporterId', '==', uid), limit(30))),
+    ]);
+    const map: Record<string, MatchRecord> = {};
+    for (const d of [...lostSnap.docs, ...foundSnap.docs]) {
+      map[d.id] = {
+        ...(d.data() as Omit<MatchRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
+        id: d.id,
+        createdAtMs: tsToMs(d.data().createdAt),
+        updatedAtMs: tsToMs(d.data().updatedAt),
+      };
+    }
+    return Object.values(map);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'matches');
+  }
+}
+
+export async function fetchUserNotifications(uid: string): Promise<NotificationRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'notifications'),
+      where('recipientId', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(40)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<NotificationRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
+      id: d.id,
+      createdAtMs: tsToMs(d.data().createdAt),
+      updatedAtMs: tsToMs(d.data().updatedAt),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'notifications');
+  }
+}
+
+export async function createNotificationInFirestore(
+  draft: Omit<NotificationRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>
+): Promise<string> {
+  try {
+    const refDoc = await addDoc(collection(db, 'notifications'), {
+      ...draft,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return refDoc.id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'notifications');
+  }
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'notifications', notificationId), {
+      read: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `notifications/${notificationId}`);
+  }
+}
+
+export async function fetchVerificationRequests(uid: string, isAdmin: boolean): Promise<VerificationRequest[]> {
+  try {
+    if (isAdmin) {
+      const snap = await getDocs(query(collection(db, 'verificationRequests'), limit(60)));
+      return snap.docs.map((d) => ({
+        ...(d.data() as Omit<VerificationRequest, 'id' | 'createdAtMs' | 'updatedAtMs'>),
+        id: d.id,
+        createdAtMs: tsToMs(d.data().createdAt),
+        updatedAtMs: tsToMs(d.data().updatedAt),
+      }));
+    }
+    const [claimSnap, findSnap] = await Promise.all([
+      getDocs(query(collection(db, 'verificationRequests'), where('claimantId', '==', uid), limit(30))),
+      getDocs(query(collection(db, 'verificationRequests'), where('finderId', '==', uid), limit(30))),
+    ]);
+    const map: Record<string, VerificationRequest> = {};
+    for (const d of [...claimSnap.docs, ...findSnap.docs]) {
+      map[d.id] = {
+        ...(d.data() as Omit<VerificationRequest, 'id' | 'createdAtMs' | 'updatedAtMs'>),
+        id: d.id,
+        createdAtMs: tsToMs(d.data().createdAt),
+        updatedAtMs: tsToMs(d.data().updatedAt),
+      };
+    }
+    return Object.values(map);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'verificationRequests');
+  }
+}
+
+export async function fetchRecoveryRecords(uid: string, isAdmin: boolean): Promise<RecoveryRecord[]> {
+  try {
+    if (isAdmin) {
+      const snap = await getDocs(query(collection(db, 'recoveryRecords'), limit(60)));
+      return snap.docs.map((d) => ({
+        ...(d.data() as Omit<RecoveryRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
+        id: d.id,
+        createdAtMs: tsToMs(d.data().createdAt),
+        updatedAtMs: tsToMs(d.data().updatedAt),
+      }));
+    }
+    const [ownSnap, findSnap] = await Promise.all([
+      getDocs(query(collection(db, 'recoveryRecords'), where('ownerId', '==', uid), limit(30))),
+      getDocs(query(collection(db, 'recoveryRecords'), where('finderId', '==', uid), limit(30))),
+    ]);
+    const map: Record<string, RecoveryRecord> = {};
+    for (const d of [...ownSnap.docs, ...findSnap.docs]) {
+      map[d.id] = {
+        ...(d.data() as Omit<RecoveryRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>),
+        id: d.id,
+        createdAtMs: tsToMs(d.data().createdAt),
+        updatedAtMs: tsToMs(d.data().updatedAt),
+      };
+    }
+    return Object.values(map);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'recoveryRecords');
+  }
+}
+
+export async function fetchAuditLogs(): Promise<AuditLog[]> {
+  try {
+    const q = query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<AuditLog, 'id' | 'createdAtMs'>),
+      id: d.id,
+      createdAtMs: tsToMs(d.data().createdAt),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'auditLogs');
+  }
+}
+
+export async function writeAuditLog(entry: {
+  actorId: string;
+  actorEmail?: string;
+  action: string;
+  targetCollection: string;
+  targetId: string;
+  summary: string;
+}): Promise<void> {
+  if (!auth.currentUser) return;
+  try {
+    await addDoc(collection(db, 'auditLogs'), {
+      actorId: entry.actorId,
+      actorEmail: sanitizeText(entry.actorEmail || '', 160),
+      action: sanitizeText(entry.action, 80),
+      targetCollection: sanitizeText(entry.targetCollection, 64),
+      targetId: sanitizeText(entry.targetId, 128),
+      summary: sanitizeText(entry.summary, 300),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'auditLogs');
+  }
+}
