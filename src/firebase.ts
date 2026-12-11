@@ -1,8 +1,19 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  getRedirectResult,
+  GoogleAuthProvider,
+  setPersistence,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
+import { executeGoogleSignInFlow, type GoogleSignInFlowResult } from './utils/authHelpers';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -12,9 +23,34 @@ export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+let persistenceConfigured = false;
+export async function ensureAuthPersistence(): Promise<void> {
+  if (persistenceConfigured) return;
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    persistenceConfigured = true;
+  } catch {
+    // Allow Firebase default persistence when browser storage is restricted
+  }
+}
+
+void ensureAuthPersistence();
+
+export async function signInWithGoogle(): Promise<GoogleSignInFlowResult> {
+  return executeGoogleSignInFlow({
+    signInWithPopup: async () => {
+      const result = await signInWithPopup(auth, googleProvider);
+      return result.user;
+    },
+    signInWithRedirect: async () => {
+      await signInWithRedirect(auth, googleProvider);
+    },
+  });
+}
+
+export async function resolveGoogleRedirectSignIn(): Promise<User | null> {
+  const result = await getRedirectResult(auth);
+  return result?.user ?? null;
 }
 
 export async function signOutUser(): Promise<void> {

@@ -134,7 +134,8 @@ export function LandingPage({
                   type="button"
                   onClick={onGoogleSignIn}
                   disabled={isSigningIn}
-                  className="inline-flex items-center gap-2 px-5 py-3 bg-white text-slate-800 border border-slate-300 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+                  aria-busy={isSigningIn}
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-white text-slate-800 border border-slate-300 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {isSigningIn ? 'Signing in...' : 'Sign In with Google'}
                 </button>

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, signInWithGoogle, signOutUser } from '../firebase';
+import { auth, resolveGoogleRedirectSignIn, signInWithGoogle, signOutUser } from '../firebase';
 import {
   AuditLog,
   ItemReport,
@@ -29,6 +29,7 @@ import {
   fetchUserNotifications,
   fetchVerificationRequests,
 } from '../services/firestoreService';
+import { mapFirebaseAuthError } from '../utils/authHelpers';
 
 export interface WorkspaceAuthOptions {
   showToast: (message: string) => void;
@@ -57,6 +58,17 @@ export function useWorkspaceAuth({
   const [demoPrivateMap, setDemoPrivateMap] =
     useState<Record<string, ReportPrivateDetails>>(DEMO_PRIVATE_DETAILS);
 
+  const signInInFlightRef = useRef(false);
+  const showToastRef = useRef(showToast);
+  const onAuthenticatedEnterRef = useRef(onAuthenticatedEnter);
+  const onSignedOutRef = useRef(onSignedOut);
+
+  useEffect(() => {
+    showToastRef.current = showToast;
+    onAuthenticatedEnterRef.current = onAuthenticatedEnter;
+    onSignedOutRef.current = onSignedOut;
+  }, [onAuthenticatedEnter, onSignedOut, showToast]);
+
   const resetToDemoSandbox = useCallback(() => {
     setUserRole('student');
     setLostReports(DEMO_LOST_REPORTS);
@@ -70,7 +82,7 @@ export function useWorkspaceAuth({
   }, []);
 
   const hydrateLiveData = useCallback(
-    async (firebaseUser: User, role: 'student' | 'admin') => {
+    async (firebaseUser: User, role: 'student' | 'admin', isCurrent: () => boolean) => {
       try {
         const isAdmin = role === 'admin';
         const [liveLost, liveFound, liveMatches, liveNotifs, liveVerifs, liveRecs, liveAudits] =
@@ -84,6 +96,7 @@ export function useWorkspaceAuth({
             isAdmin ? fetchAuditLogs() : Promise.resolve([]),
           ]);
 
+        if (!isCurrent()) return;
         setLostReports(liveLost);
         setFoundReports(liveFound);
         setMatches(liveMatches);
@@ -92,60 +105,112 @@ export function useWorkspaceAuth({
         setRecoveries(liveRecs);
         setAuditLogs(liveAudits);
       } catch (err) {
-        showToast(
+        if (!isCurrent()) return;
+        showToastRef.current(
           err instanceof Error ? 'Loaded workspace with partial sync.' : 'Failed to sync Firestore.'
         );
       }
     },
-    [showToast]
+    []
   );
 
   useEffect(() => {
+    let isMounted = true;
+    let authEventSeq = 0;
+
+    void resolveGoogleRedirectSignIn().catch((err) => {
+      if (!isMounted) return;
+      const mapped = mapFirebaseAuthError(err);
+      if (!mapped.isUserCancellation) {
+        setAuthError(mapped.message);
+        showToastRef.current(mapped.message);
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      const seq = ++authEventSeq;
+      const isCurrent = () => isMounted && seq === authEventSeq;
+      if (!isMounted) return;
+
       setUser(nextUser);
       if (nextUser) {
+        setAuthError(null);
+        onAuthenticatedEnterRef.current?.();
+        let resolvedRole: 'student' | 'admin' = 'student';
         try {
-          const role = await ensureUserProfile(nextUser);
-          setUserRole(role);
-          await hydrateLiveData(nextUser, role);
-          onAuthenticatedEnter?.();
+          resolvedRole = await ensureUserProfile(nextUser);
+          if (!isCurrent()) return;
+          setUserRole(resolvedRole);
         } catch {
+          if (!isCurrent()) return;
           setUserRole('student');
+          showToastRef.current(
+            'Signed in, but user profile sync encountered a permission or network issue.'
+          );
         }
+        await hydrateLiveData(nextUser, resolvedRole, isCurrent);
       } else {
         resetToDemoSandbox();
       }
     });
-    return () => unsubscribe();
-  }, [hydrateLiveData, onAuthenticatedEnter, resetToDemoSandbox]);
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, [hydrateLiveData, resetToDemoSandbox]);
+
+  const dismissAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
 
   const handleGoogleSignIn = useCallback(async () => {
+    if (signInInFlightRef.current) {
+      return;
+    }
+    signInInFlightRef.current = true;
     setAuthError(null);
     setIsSigningIn(true);
+
     try {
-      await signInWithGoogle();
+      const result = await signInWithGoogle();
+      if (result.status === 'error') {
+        setAuthError(result.message);
+        if (!result.isUserCancellation) {
+          showToastRef.current(result.message);
+        }
+      } else if (result.status === 'redirect_started') {
+        showToastRef.current('Redirecting to Google Sign-In...');
+      }
     } catch (err) {
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Google Sign-In was cancelled or blocked by the browser.'
-      );
+      const mapped = mapFirebaseAuthError(err);
+      setAuthError(mapped.message);
+      showToastRef.current(mapped.message);
     } finally {
+      signInInFlightRef.current = false;
       setIsSigningIn(false);
     }
   }, []);
 
   const handleSignOut = useCallback(async () => {
-    await signOutUser();
-    setDemoAdminActive(false);
-    onSignedOut?.();
-  }, [onSignedOut]);
+    try {
+      await signOutUser();
+      setAuthError(null);
+      setDemoAdminActive(false);
+      onSignedOutRef.current?.();
+    } catch (err) {
+      const mapped = mapFirebaseAuthError(err);
+      setAuthError(mapped.message);
+      showToastRef.current(mapped.message);
+    }
+  }, []);
 
   return {
     user,
     userRole,
     isSigningIn,
     authError,
+    dismissAuthError,
     demoAdminActive,
     setDemoAdminActive,
     handleGoogleSignIn,

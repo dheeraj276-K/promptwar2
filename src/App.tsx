@@ -135,6 +135,7 @@ export default function App() {
     userRole,
     isSigningIn,
     authError,
+    dismissAuthError,
     demoAdminActive,
     setDemoAdminActive,
     handleGoogleSignIn,
@@ -808,7 +809,10 @@ export default function App() {
                 <Bell className="w-4 h-4" aria-hidden="true" />
                 <span className="sr-only">Notifications ({unreadCount} unread)</span>
                 {unreadCount > 0 && (
-                  <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 bg-blue-700 text-white text-[10px] font-mono rounded-full w-4 h-4 flex items-center justify-center">
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 bg-blue-700 text-white text-[10px] font-mono rounded-full w-4 h-4 flex items-center justify-center"
+                  >
                     {unreadCount}
                   </span>
                 )}
@@ -882,6 +886,23 @@ export default function App() {
             tabIndex={-1}
             className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto focus:outline-none"
           >
+            {authError && !user && (
+              <div
+                role="alert"
+                className="mb-5 bg-red-50 border border-red-200 text-red-900 text-xs font-medium px-4 py-3 rounded-xl flex items-center justify-between gap-4"
+              >
+                <span>{authError}</span>
+                <button
+                  type="button"
+                  onClick={dismissAuthError}
+                  aria-label="Dismiss sign-in error"
+                  className="text-red-700 hover:text-red-900 shrink-0"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             {toastMessage && (
               <div
                 role="status"
