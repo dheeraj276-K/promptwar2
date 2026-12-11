@@ -32,7 +32,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.admin == true ||
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -422,6 +422,8 @@ service cloud.firestore {
         (incoming().lostReporterId == request.auth.uid || incoming().foundReporterId == request.auth.uid || isAdmin()) &&
         exists(/databases/$(database)/documents/lostReports/$(incoming().lostReportId)) &&
         exists(/databases/$(database)/documents/foundReports/$(incoming().foundReportId)) &&
+        get(/databases/$(database)/documents/lostReports/$(incoming().lostReportId)).data.reporterId == incoming().lostReporterId &&
+        get(/databases/$(database)/documents/foundReports/$(incoming().foundReportId)).data.reporterId == incoming().foundReporterId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(matchId) &&
@@ -461,6 +463,10 @@ service cloud.firestore {
         !('reviewedBy' in incoming()) &&
         !('reviewNote' in incoming()) &&
         exists(/databases/$(database)/documents/matches/$(incoming().matchId)) &&
+        get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.lostReportId == incoming().lostReportId &&
+        get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.foundReportId == incoming().foundReportId &&
+        get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.lostReporterId == request.auth.uid &&
+        get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.foundReporterId == incoming().finderId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(verificationId) &&
@@ -561,6 +567,10 @@ service cloud.firestore {
         isSignedIn() &&
         isValidAuditLog(incoming()) &&
         incoming().actorId == request.auth.uid &&
+        (
+          isAdmin() ||
+          incoming().action in ['LOST_REPORT_CREATED', 'FOUND_REPORT_CREATED', 'REPORT_EDITED', 'REPORT_STATUS_CHANGED']
+        ) &&
         incoming().createdAt == request.time;
       allow update, delete: if false;
     }

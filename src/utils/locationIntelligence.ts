@@ -1,4 +1,4 @@
-import { CAMPUS_ZONES, CampusZone, ItemReport } from '../types/domain';
+import { CAMPUS_ZONES, CampusZone, ItemReport } from '../types/domain.js';
 
 const EARTH_RADIUS_METERS = 6371000;
 

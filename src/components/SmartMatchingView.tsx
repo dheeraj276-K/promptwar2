@@ -21,6 +21,8 @@ interface SmartMatchingViewProps {
   onRequestVerification: (match: MatchRecord) => void;
 }
 
+const MATCHES_PAGE_SIZE = 8;
+
 export function SmartMatchingView({
   lostReports,
   foundReports,
@@ -34,40 +36,43 @@ export function SmartMatchingView({
   const [minScoreFilter, setMinScoreFilter] = useState<number>(0);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [timeWindowFilter, setTimeWindowFilter] = useState<MatchTimeWindow>('all');
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const reportById = useMemo(() => {
     const dict: Record<string, ItemReport> = {};
-    for (const r of [...lostReports, ...foundReports]) {
-      dict[r.id] = r;
-    }
+    for (const r of lostReports) dict[r.id] = r;
+    for (const r of foundReports) dict[r.id] = r;
     return dict;
   }, [lostReports, foundReports]);
 
-  // Live re-evaluate scores when configurable weights change
+  // Memoize deterministic scoring separately so changing filter controls does not re-score every pair
+  const scoredMatches = useMemo(() => {
+    return matches.map((m) => {
+      const lost = reportById[m.lostReportId];
+      const found = reportById[m.foundReportId];
+      if (!lost || !found) return { match: m, lost, found };
+      const liveEval = evaluateDeterministicMatch(lost, found, weights);
+      return {
+        match: {
+          ...m,
+          score: liveEval.score,
+          confidence: liveEval.confidence,
+          breakdown: liveEval.breakdown,
+          matchingCharacteristics:
+            m.matchingCharacteristics.length > 0
+              ? m.matchingCharacteristics
+              : liveEval.matchingCharacteristics,
+          differences: m.differences.length > 0 ? m.differences : liveEval.differences,
+          distanceMeters: liveEval.distanceMeters,
+        },
+        lost,
+        found,
+      };
+    });
+  }, [matches, reportById, weights]);
+
   const enrichedMatches = useMemo(() => {
-    return matches
-      .map((m) => {
-        const lost = reportById[m.lostReportId];
-        const found = reportById[m.foundReportId];
-        if (!lost || !found) return { match: m, lost, found };
-        const liveEval = evaluateDeterministicMatch(lost, found, weights);
-        return {
-          match: {
-            ...m,
-            score: liveEval.score,
-            confidence: liveEval.confidence,
-            breakdown: liveEval.breakdown,
-            matchingCharacteristics:
-              m.matchingCharacteristics.length > 0
-                ? m.matchingCharacteristics
-                : liveEval.matchingCharacteristics,
-            differences: m.differences.length > 0 ? m.differences : liveEval.differences,
-            distanceMeters: liveEval.distanceMeters,
-          },
-          lost,
-          found,
-        };
-      })
+    return scoredMatches
       .filter((entry) => entry.match.score >= minScoreFilter)
       .filter((entry) => {
         if (categoryFilter === 'all') return true;
@@ -82,7 +87,14 @@ export function SmartMatchingView({
         )
       )
       .sort((a, b) => b.match.score - a.match.score);
-  }, [matches, reportById, weights, minScoreFilter, categoryFilter, timeWindowFilter]);
+  }, [scoredMatches, minScoreFilter, categoryFilter, timeWindowFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(enrichedMatches.length / MATCHES_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedMatches = useMemo(() => {
+    const start = (safePage - 1) * MATCHES_PAGE_SIZE;
+    return enrichedMatches.slice(start, start + MATCHES_PAGE_SIZE);
+  }, [enrichedMatches, safePage]);
 
   const handleScanClick = async () => {
     setScanning(true);
@@ -163,7 +175,10 @@ export function SmartMatchingView({
               <select
                 id="match-category-filter"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
               >
                 <option value="all">All Categories</option>
@@ -181,7 +196,10 @@ export function SmartMatchingView({
               <select
                 id="match-time-filter"
                 value={timeWindowFilter}
-                onChange={(e) => setTimeWindowFilter(e.target.value as MatchTimeWindow)}
+                onChange={(e) => {
+                  setTimeWindowFilter(e.target.value as MatchTimeWindow);
+                  setCurrentPage(1);
+                }}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
               >
                 <option value="all">All Dates</option>
@@ -202,7 +220,10 @@ export function SmartMatchingView({
                 step={5}
                 value={minScoreFilter}
                 aria-valuetext={`${minScoreFilter} percent minimum`}
-                onChange={(e) => setMinScoreFilter(Number(e.target.value))}
+                onChange={(e) => {
+                  setMinScoreFilter(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
                 className="w-24"
               />
             </div>
@@ -213,6 +234,7 @@ export function SmartMatchingView({
                 setCategoryFilter('all');
                 setTimeWindowFilter('all');
                 setMinScoreFilter(0);
+                setCurrentPage(1);
               }}
               className="text-xs font-medium text-blue-700 hover:underline"
             >
@@ -269,7 +291,7 @@ export function SmartMatchingView({
         </div>
       ) : (
         <div className="space-y-5">
-          {enrichedMatches.map(({ match, lost, found }) => (
+          {paginatedMatches.map(({ match, lost, found }) => (
             <article
               key={match.id}
               className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
@@ -403,6 +425,40 @@ export function SmartMatchingView({
               </div>
             </article>
           ))}
+
+          {totalPages > 1 && (
+            <nav
+              aria-label="Match results pagination"
+              className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-700"
+            >
+              <span>
+                Showing {(safePage - 1) * MATCHES_PAGE_SIZE + 1}–
+                {Math.min(safePage * MATCHES_PAGE_SIZE, enrichedMatches.length)} of{' '}
+                {enrichedMatches.length} candidate matches
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <span className="font-mono tabular-nums px-2">
+                  Page {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+            </nav>
+          )}
         </div>
       )}
     </section>

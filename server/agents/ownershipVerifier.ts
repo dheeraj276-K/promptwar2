@@ -1,12 +1,12 @@
 import type { GoogleGenAI } from '@google/genai';
 import { Type } from '@google/genai';
-import { sanitizeForPrompt } from '../../src/utils/validation';
+import { sanitizeForPrompt } from '../../src/utils/validation.js';
 import {
   getGeminiClient,
   getGeminiModel,
   safeParseAgentJson,
   withExponentialBackoff,
-} from '../geminiClient';
+} from '../geminiClient.js';
 
 export interface AiVerificationEvaluation {
   semanticAlignmentScore: number;

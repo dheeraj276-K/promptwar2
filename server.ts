@@ -3,8 +3,8 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { createApiRouter } from './server/app';
-import { createHelmetMiddleware } from './server/security';
+import { createApiRouter } from './server/app.js';
+import { createHelmetMiddleware } from './server/security.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 

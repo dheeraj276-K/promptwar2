@@ -1,13 +1,13 @@
 import type { GoogleGenAI } from '@google/genai';
 import { Type } from '@google/genai';
-import type { ItemReport } from '../../src/types/domain';
-import { sanitizeForPrompt } from '../../src/utils/validation';
+import type { ItemReport } from '../../src/types/domain.js';
+import { sanitizeForPrompt } from '../../src/utils/validation.js';
 import {
   getGeminiClient,
   getGeminiModel,
   safeParseAgentJson,
   withExponentialBackoff,
-} from '../geminiClient';
+} from '../geminiClient.js';
 
 export interface SemanticComparisonOutput {
   semanticCompatibilityScore: number;

@@ -22,7 +22,7 @@ export const DEMO_USER = {
 export const DEMO_ADMIN = {
   uid: 'demo-admin-01',
   displayName: 'Campus Safety Admin (Demo)',
-  email: 'dheerajkataru2007@gmail.com',
+  email: 'safety.admin@campus.edu',
   role: 'admin' as const,
 };
 
@@ -371,7 +371,7 @@ export const DEMO_AUDIT_LOGS: AuditLog[] = [
   {
     id: 'demo-audit-1',
     actorId: 'demo-admin-01',
-    actorEmail: 'dheerajkataru2007@gmail.com',
+    actorEmail: 'safety.admin@campus.edu',
     action: 'VERIFICATION_ROUTED',
     targetCollection: 'verificationRequests',
     targetId: 'demo-verif-laptop',

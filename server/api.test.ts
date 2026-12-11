@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
-import { createApiApp, type ApiRouterOptions } from './app';
+import vercelHandler from '../api/index.js';
+import { createApiApp, type ApiRouterOptions } from './app.js';
 import {
   detectImageMimeFromMagicBytes,
   hasPrototypePollutionKey,
@@ -145,13 +146,24 @@ test('GET /api/health returns service status, Helmet security headers, and no se
   });
 });
 
-test('Strict CORS policy allows configured localhost origin, handles preflight OPTIONS, and blocks untrusted origins', async () => {
+test('Strict CORS policy allows configured and same-origin requests, handles preflight OPTIONS, and blocks untrusted origins', async () => {
   await withTestServer({}, async (baseUrl) => {
     const allowedRes = await fetch(`${baseUrl}/api/health`, {
       headers: { Origin: 'http://localhost:3000' },
     });
     assert.equal(allowedRes.status, 200);
     assert.equal(allowedRes.headers.get('access-control-allow-origin'), 'http://localhost:3000');
+
+    const sameOriginRes = await fetch(`${baseUrl}/api/agents/semantic-match`, {
+      method: 'POST',
+      headers: {
+        Origin: baseUrl,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(sameOriginRes.status, 401);
+    assert.equal(sameOriginRes.headers.get('access-control-allow-origin'), baseUrl);
 
     const preflightRes = await fetch(`${baseUrl}/api/agents/semantic-match`, {
       method: 'OPTIONS',
@@ -167,6 +179,11 @@ test('Strict CORS policy allows configured localhost origin, handles preflight O
       headers: { Origin: 'https://untrusted-origin.example' },
     });
     assert.equal(blockedRes.status, 403);
+
+    const blockedSpoofLocalRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'http://evil.localhost:3000' },
+    });
+    assert.equal(blockedSpoofLocalRes.status, 403);
   });
 });
 
@@ -993,4 +1010,29 @@ test('sanitizePublicApiError redacts internal error traces while preserving acti
     ),
     'Invalid image binary header'
   );
+});
+
+test('Vercel serverless entry handler api/index.ts initializes cleanly and handles /api/health, stripped /health, and auth denial', async () => {
+  const srv = http.createServer(vercelHandler);
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const address = srv.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  try {
+    const resApi = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(resApi.status, 200);
+    const bodyApi = (await resApi.json()) as { status: string };
+    assert.equal(bodyApi.status, 'ok');
+
+    const resRoot = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(resRoot.status, 200);
+
+    const resUnauth = await fetch(`http://127.0.0.1:${port}/api/agents/semantic-match`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(resUnauth.status, 401);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
 });

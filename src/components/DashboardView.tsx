@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -34,21 +35,47 @@ export function DashboardView({
   onSelectReport,
   onOpenVerification,
 }: DashboardViewProps) {
-  const openLostCount = lostReports.filter(
-    (r) => r.status !== 'archived' && r.status !== 'recovered'
-  ).length;
-  const openFoundCount = foundReports.filter(
-    (r) => r.status !== 'archived' && r.status !== 'recovered'
-  ).length;
-  const activeMatches = matches.filter((m) => m.status !== 'rejected');
-  const completedRecoveries =
-    recoveries.filter((r) => r.status === 'completed').length ||
-    lostReports.filter((r) => r.status === 'recovered').length;
-  const unreadAlerts = notifications.filter((n) => !n.read).length;
+  const {
+    openLostCount,
+    openFoundCount,
+    activeMatches,
+    completedRecoveries,
+    unreadAlerts,
+    recentReports,
+    lostById,
+    foundById,
+  } = useMemo(() => {
+    const openLost = lostReports.filter(
+      (r) => r.status !== 'archived' && r.status !== 'recovered'
+    ).length;
+    const openFound = foundReports.filter(
+      (r) => r.status !== 'archived' && r.status !== 'recovered'
+    ).length;
+    const active = matches.filter((m) => m.status !== 'rejected');
+    const completed =
+      recoveries.filter((r) => r.status === 'completed').length ||
+      lostReports.filter((r) => r.status === 'recovered').length;
+    const unread = notifications.filter((n) => !n.read).length;
+    const recent = [...lostReports, ...foundReports]
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      .slice(0, 6);
 
-  const recentReports = [...lostReports, ...foundReports]
-    .sort((a, b) => b.createdAtMs - a.createdAtMs)
-    .slice(0, 6);
+    const lMap = new Map<string, ItemReport>();
+    for (const r of lostReports) lMap.set(r.id, r);
+    const fMap = new Map<string, ItemReport>();
+    for (const r of foundReports) fMap.set(r.id, r);
+
+    return {
+      openLostCount: openLost,
+      openFoundCount: openFound,
+      activeMatches: active,
+      completedRecoveries: completed,
+      unreadAlerts: unread,
+      recentReports: recent,
+      lostById: lMap,
+      foundById: fMap,
+    };
+  }, [lostReports, foundReports, matches, notifications, recoveries]);
 
   return (
     <section aria-labelledby="dashboard-heading" className="space-y-6">
@@ -147,8 +174,8 @@ export function DashboardView({
           ) : (
             <div className="space-y-3">
               {activeMatches.slice(0, 3).map((m) => {
-                const lost = lostReports.find((r) => r.id === m.lostReportId);
-                const found = foundReports.find((r) => r.id === m.foundReportId);
+                const lost = lostById.get(m.lostReportId);
+                const found = foundById.get(m.foundReportId);
                 return (
                   <div
                     key={m.id}

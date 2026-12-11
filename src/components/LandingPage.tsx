@@ -57,10 +57,10 @@ export function LandingPage({
       </a>
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 md:gap-8">
           <a
             href="#top"
-            className="text-lg font-display font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="text-base sm:text-lg font-display font-bold tracking-tight text-slate-900 truncate min-w-0 sm:whitespace-nowrap"
           >
             The Lost &amp; Found Detective
           </a>
@@ -93,7 +93,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={() => onEnterWorkspace('dashboard')}
-              className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+              className="px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
             >
               Open Workspace
             </button>
@@ -147,7 +147,7 @@ export function LandingPage({
                 </p>
               )}
 
-              <div className="mt-8 pt-6 border-t border-slate-200 grid grid-cols-3 gap-4 text-xs text-slate-600">
+              <div className="mt-8 pt-6 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-slate-600">
                 <div>
                   <div className="font-semibold text-slate-900">6 Specialized Agents</div>
                   <div className="mt-0.5">Vision to verified handover</div>

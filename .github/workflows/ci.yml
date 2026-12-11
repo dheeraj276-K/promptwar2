@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    name: Lint, Format, Security, Test & Build
+    name: Lint, Format, Security, Emulator Rules, Unit, Build, A11y & E2E
     runs-on: ubuntu-latest
 
     steps:
@@ -21,23 +21,41 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Setup Java 21 for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
       - name: Install dependencies from package-lock.json
         run: npm ci
 
-      - name: Audit dependencies for vulnerabilities
+      - name: Audit dependencies for high/critical vulnerabilities
         run: npm audit --audit-level=high
 
       - name: TypeScript typecheck & ESLint (including jsx-a11y & React hooks)
         run: npm run lint
 
-      - name: Audit Firestore security rules
+      - name: Audit Firestore security rules syntax & patterns
         run: npm run lint:rules
 
       - name: Verify code formatting
         run: npm run format:check
 
-      - name: Run unit, API security & Firestore rules tests with coverage
+      - name: Run unit & API security tests with coverage
         run: npm run test:coverage
+
+      - name: Run live Firestore Emulator security rules tests
+        run: npm run test:rules
 
       - name: Build production client bundle
         run: npm run build
+
+      - name: Install Playwright Chromium for Accessibility & E2E tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Run WCAG 2.2 AA accessibility & viewport tests
+        run: npm run test:a11y
+
+      - name: Run Playwright end-to-end user journey & negative tests
+        run: npm run test:e2e

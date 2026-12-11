@@ -1,5 +1,5 @@
-import { ItemReport, MatchBreakdown, MatchConfidence } from '../types/domain';
-import { calculateDistanceMeters, calculateLocationCompatibility } from './locationIntelligence';
+import { ItemReport, MatchBreakdown, MatchConfidence } from '../types/domain.js';
+import { calculateDistanceMeters, calculateLocationCompatibility } from './locationIntelligence.js';
 
 export interface MatchingWeights {
   image: number;

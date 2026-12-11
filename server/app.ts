@@ -1,9 +1,9 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { GoogleGenAI } from '@google/genai';
-import { runImageDetectiveAgent } from './agents/imageDetective';
-import { runSemanticMatchingAgent } from './agents/semanticMatcher';
-import { runOwnershipVerificationAgent } from './agents/ownershipVerifier';
-import { mapGeminiErrorStatus, sanitizePublicApiError } from './geminiClient';
+import { runImageDetectiveAgent } from './agents/imageDetective.js';
+import { runSemanticMatchingAgent } from './agents/semanticMatcher.js';
+import { runOwnershipVerificationAgent } from './agents/ownershipVerifier.js';
+import { mapGeminiErrorStatus, sanitizePublicApiError } from './geminiClient.js';
 import {
   AuthenticatedRequest,
   createHelmetMiddleware,
@@ -13,14 +13,14 @@ import {
   requireFirebaseAuth,
   validateSemanticMatchBody,
   validateVerifyOwnershipBody,
-} from './security';
+} from './security.js';
 import {
   evaluateDeterministicMatch,
   normalizeMatchingWeights,
   type MatchingWeights,
-} from '../src/utils/matchingEngine';
-import { evaluateVerificationAnswers } from '../src/utils/verificationEngine';
-import type { ItemReport } from '../src/types/domain';
+} from '../src/utils/matchingEngine.js';
+import { evaluateVerificationAnswers } from '../src/utils/verificationEngine.js';
+import type { ItemReport } from '../src/types/domain.js';
 
 export interface ApiRouterOptions {
   globalMaxRequests?: number;

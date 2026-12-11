@@ -4,7 +4,7 @@ import {
   ITEM_CATEGORIES,
   ItemCategory,
   ReportType,
-} from '../types/domain';
+} from '../types/domain.js';
 
 export interface ReportFormInput {
   type: ReportType;

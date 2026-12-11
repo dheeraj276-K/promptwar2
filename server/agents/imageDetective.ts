@@ -1,14 +1,14 @@
 import crypto from 'node:crypto';
 import type { GoogleGenAI } from '@google/genai';
 import { Type } from '@google/genai';
-import type { AiImageMetadata } from '../../src/types/domain';
+import type { AiImageMetadata } from '../../src/types/domain.js';
 import {
   getGeminiClient,
   getGeminiModel,
   safeParseAgentJson,
   withExponentialBackoff,
-} from '../geminiClient';
-import { detectImageMimeFromMagicBytes } from '../security';
+} from '../geminiClient.js';
+import { detectImageMimeFromMagicBytes } from '../security.js';
 
 // In-memory SHA-256 deduplication cache & in-flight map to prevent duplicate Gemini API calls
 const imageAnalysisCache = new Map<string, { metadata: AiImageMetadata; cachedAt: number }>();

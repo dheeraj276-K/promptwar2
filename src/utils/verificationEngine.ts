@@ -1,5 +1,5 @@
-import { ItemReport, ReportPrivateDetails, VerificationRecommendation } from '../types/domain';
-import { tokenize } from './matchingEngine';
+import { ItemReport, ReportPrivateDetails, VerificationRecommendation } from '../types/domain.js';
+import { tokenize } from './matchingEngine.js';
 
 /**
  * Agent 4: Ownership Verification Agent (Deterministic Core)

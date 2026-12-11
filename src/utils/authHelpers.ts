@@ -202,3 +202,20 @@ export async function executeGoogleSignInFlow(
     };
   }
 }
+
+export function resolveAuthorizedUserRole(params: {
+  emailVerified: boolean;
+  claims?: Record<string, unknown>;
+  adminDocExists?: boolean;
+}): 'student' | 'admin' {
+  if (!params.emailVerified) {
+    return 'student';
+  }
+  if (params.claims?.admin === true) {
+    return 'admin';
+  }
+  if (params.adminDocExists === true) {
+    return 'admin';
+  }
+  return 'student';
+}

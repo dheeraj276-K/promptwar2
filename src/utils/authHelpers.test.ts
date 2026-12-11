@@ -5,6 +5,7 @@ import {
   executeGoogleSignInFlow,
   extractFirebaseAuthErrorCode,
   mapFirebaseAuthError,
+  resolveAuthorizedUserRole,
 } from './authHelpers';
 
 function makeFakeUser(uid = 'uid-123'): User {
@@ -153,4 +154,39 @@ test('executeGoogleSignInFlow surfaces error cleanly when popup is blocked insid
   if (result.status === 'error') {
     assert.equal(result.code, 'auth/popup-blocked');
   }
+});
+
+test('resolveAuthorizedUserRole enforces emailVerified, custom claims, and admin directory membership without email allowlists', () => {
+  assert.equal(
+    resolveAuthorizedUserRole({
+      emailVerified: false,
+      claims: { admin: true },
+      adminDocExists: true,
+    }),
+    'student'
+  );
+  assert.equal(
+    resolveAuthorizedUserRole({
+      emailVerified: true,
+      claims: { admin: true },
+      adminDocExists: false,
+    }),
+    'admin'
+  );
+  assert.equal(
+    resolveAuthorizedUserRole({
+      emailVerified: true,
+      claims: { admin: false },
+      adminDocExists: true,
+    }),
+    'admin'
+  );
+  assert.equal(
+    resolveAuthorizedUserRole({
+      emailVerified: true,
+      claims: { email: 'legacy-allowlist@campus.edu' },
+      adminDocExists: false,
+    }),
+    'student'
+  );
 });

@@ -123,51 +123,58 @@ export function VerificationModal({
 
     setSubmitting(true);
     try {
-      const secretContext = {
-        hiddenCharacteristics:
-          effectiveFoundPrivate?.hiddenCharacteristics ||
-          foundReport?.description ||
-          'Unique campus item characteristics',
-        brandOrModel: foundReport?.brandOrModel || foundReport?.aiMetadata?.brandOrModel,
-        primaryColor: foundReport?.primaryColor || foundReport?.aiMetadata?.primaryColor,
-      };
+      const hiddenIntake = effectiveFoundPrivate?.hiddenCharacteristics?.trim() || '';
+      const hasPrivateContext = hiddenIntake.length > 0;
 
       let deterministicScore = 0;
       let recommendation: VerificationRequest['recommendation'] = 'manual_review';
       let aiAssessment = '';
 
-      if (user) {
-        const result = await authorizedApiRequest<{
-          deterministicScore: number;
-          recommendation: VerificationRequest['recommendation'];
-          aiAssessment: string;
-        }>({
-          url: '/api/agents/verify-ownership',
-          method: 'POST',
-          user,
-          body: {
-            questions,
-            answers,
-            ...secretContext,
-          },
-          timeoutMs: 18_000,
-        });
-        if (result.ok && result.data) {
-          deterministicScore = result.data.deterministicScore;
-          recommendation = result.data.recommendation;
-          aiAssessment = result.data.aiAssessment;
-        } else if (result.status === 401 || result.status === 403) {
-          throw new Error(
-            result.error || 'Authentication expired. Please sign in again to submit.'
-          );
-        }
-      }
+      if (hasPrivateContext) {
+        const secretContext = {
+          hiddenCharacteristics: hiddenIntake,
+          brandOrModel: foundReport?.brandOrModel || foundReport?.aiMetadata?.brandOrModel,
+          primaryColor: foundReport?.primaryColor || foundReport?.aiMetadata?.primaryColor,
+        };
 
-      if (!aiAssessment) {
-        const localEval = evaluateVerificationAnswers(answers, secretContext);
-        deterministicScore = localEval.deterministicScore;
-        recommendation = localEval.recommendation;
-        aiAssessment = localEval.reasons.join(' ');
+        if (user) {
+          const result = await authorizedApiRequest<{
+            deterministicScore: number;
+            recommendation: VerificationRequest['recommendation'];
+            aiAssessment: string;
+          }>({
+            url: '/api/agents/verify-ownership',
+            method: 'POST',
+            user,
+            body: {
+              questions,
+              answers,
+              ...secretContext,
+            },
+            timeoutMs: 18_000,
+          });
+          if (result.ok && result.data) {
+            deterministicScore = result.data.deterministicScore;
+            recommendation = result.data.recommendation;
+            aiAssessment = result.data.aiAssessment;
+          } else if (result.status === 401 || result.status === 403) {
+            throw new Error(
+              result.error || 'Authentication expired. Please sign in again to submit.'
+            );
+          }
+        }
+
+        if (!aiAssessment) {
+          const localEval = evaluateVerificationAnswers(answers, secretContext);
+          deterministicScore = localEval.deterministicScore;
+          recommendation = localEval.recommendation;
+          aiAssessment = localEval.reasons.join(' ');
+        }
+      } else {
+        deterministicScore = 0;
+        recommendation = 'manual_review';
+        aiAssessment =
+          'Answers sealed and submitted for administrator verification against private intake details.';
       }
 
       const nowMs = Date.now();
@@ -185,7 +192,7 @@ export function VerificationModal({
         recommendation,
         // Never allow claimant self-approval: route to submitted / under_admin_review
         status:
-          recommendation === 'manual_review' || recommendation === 'pass'
+          !hasPrivateContext || recommendation === 'manual_review' || recommendation === 'pass'
             ? 'under_admin_review'
             : 'submitted',
         isDemo: !user,
@@ -349,13 +356,14 @@ export function VerificationModal({
         {existingVerification && existingVerification.status !== 'pending_answers' ? (
           <div className="space-y-4">
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-slate-900">
                   Verification Status: {existingVerification.status.replace(/_/g, ' ')}
                 </span>
                 <span className="font-mono tabular-nums font-semibold text-blue-700">
-                  Score: {existingVerification.deterministicScore}% · Rec:{' '}
-                  {existingVerification.recommendation}
+                  {existingVerification.aiAssessment?.startsWith('Answers sealed')
+                    ? `Private Intake Sealed · Rec: ${existingVerification.recommendation.replace(/_/g, ' ')}`
+                    : `Score: ${existingVerification.deterministicScore}% · Rec: ${existingVerification.recommendation.replace(/_/g, ' ')}`}
                 </span>
               </div>
               {existingVerification.aiAssessment && (

@@ -31,6 +31,7 @@ import type {
   VerificationRequest,
 } from '../types/domain';
 import { applyPublicLocationPrivacy } from '../utils/locationIntelligence';
+import { resolveAuthorizedUserRole } from '../utils/authHelpers';
 import { generateReportCode, sanitizeText, type ReportFormInput } from '../utils/validation';
 import {
   buildAiMetadataPayload,
@@ -78,7 +79,6 @@ function mergeDualSnapshotDocs<T extends { id: string }>(
 export async function ensureUserProfile(user: User): Promise<'student' | 'admin'> {
   const userRef = doc(db, 'users', user.uid);
   const privateRef = doc(db, 'users', user.uid, 'private', 'profile');
-  const isBootstrappedAdmin = user.email === 'dheerajkataru2007@gmail.com' && user.emailVerified;
 
   try {
     const snap = await getDoc(userRef);
@@ -103,9 +103,24 @@ export async function ensureUserProfile(user: User): Promise<'student' | 'admin'
       });
     }
 
-    if (isBootstrappedAdmin) return 'admin';
+    if (!user.emailVerified) {
+      return 'student';
+    }
+
+    const tokenResult = await user.getIdTokenResult();
+    if (tokenResult.claims?.admin === true) {
+      return resolveAuthorizedUserRole({
+        emailVerified: user.emailVerified,
+        claims: tokenResult.claims,
+      });
+    }
+
     const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    return adminSnap.exists() ? 'admin' : 'student';
+    return resolveAuthorizedUserRole({
+      emailVerified: user.emailVerified,
+      claims: tokenResult.claims,
+      adminDocExists: adminSnap.exists(),
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
   }

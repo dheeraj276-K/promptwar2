@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import helmet from 'helmet';
 import type { NextFunction, Request, Response } from 'express';
-import { ITEM_CATEGORIES } from '../src/types/domain';
+import { ITEM_CATEGORIES } from '../src/types/domain.js';
 
 export interface AuthenticatedUser {
   uid: string;
@@ -23,14 +24,24 @@ function getFirebaseProjectId(): string {
     process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (envId) return envId.trim();
 
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    const raw = fs.readFileSync(configPath, 'utf8');
-    const parsed = JSON.parse(raw) as { projectId?: string };
-    return parsed.projectId ?? '';
-  } catch {
-    return '';
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidatePaths = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(currentDir, '..', 'firebase-applet-config.json'),
+    path.resolve(currentDir, '..', '..', 'firebase-applet-config.json'),
+  ];
+
+  for (const configPath of candidatePaths) {
+    try {
+      if (!fs.existsSync(configPath)) continue;
+      const raw = fs.readFileSync(configPath, 'utf8');
+      const parsed = JSON.parse(raw) as { projectId?: string };
+      if (parsed.projectId) return parsed.projectId;
+    } catch {
+      // try next path
+    }
   }
+  return '';
 }
 
 let cachedCerts: Record<string, string> = {};
@@ -320,9 +331,23 @@ export function getAllowedOrigins(): string[] {
   return Array.from(origins);
 }
 
+export function isSameOriginRequest(origin: string, hostHeader?: string): boolean {
+  if (!hostHeader) return false;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    return parsed.host.toLowerCase() === hostHeader.trim().toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function createStrictCorsMiddleware() {
   return (req: Request, res: Response, next: NextFunction): void => {
     const allowed = getAllowedOrigins();
+    const requestHost = typeof req.headers.host === 'string' ? req.headers.host : undefined;
     const middleware = cors({
       origin: (origin, callback) => {
         if (!origin) {
@@ -331,7 +356,7 @@ export function createStrictCorsMiddleware() {
           return;
         }
         const normalized = origin.replace(/\/$/, '');
-        if (allowed.includes(normalized)) {
+        if (allowed.includes(normalized) || isSameOriginRequest(normalized, requestHost)) {
           callback(null, true);
           return;
         }
