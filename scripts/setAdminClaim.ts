@@ -50,7 +50,9 @@ async function main() {
     }
 
     console.log('Success:', body.message);
-    console.log('NOTE: The user must call user.getIdToken(true) to refresh claims in their active session.');
+    console.log(
+      'NOTE: The user must call user.getIdToken(true) to refresh claims in their active session.'
+    );
   } catch {
     console.warn(`Local API endpoint not running, writing admin provisioning record...`);
     // Local fallback: write local admin credential record for testing/seeding

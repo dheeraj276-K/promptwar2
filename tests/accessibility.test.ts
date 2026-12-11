@@ -207,7 +207,11 @@ test('D. Responsive accessibility: mobile (375x667), tablet (768x1024), and zero
           })
           .filter((b) => b.width > 0 && b.height > 0 && (b.width < 28 || b.height < 28));
       });
-      assert.deepEqual(smallButtons, [], 'All visible mobile buttons must meet minimum touch bounds');
+      assert.deepEqual(
+        smallButtons,
+        [],
+        'All visible mobile buttons must meet minimum touch bounds'
+      );
     }
 
     await page.close();
