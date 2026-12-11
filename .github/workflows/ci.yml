@@ -6,10 +6,14 @@ on:
   pull_request:
     branches: [main, master]
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: Lint, Format, Security, Emulator Rules, Unit, Build, A11y & E2E
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -44,6 +48,9 @@ jobs:
 
       - name: Run unit & API security tests with coverage
         run: npm run test:coverage
+
+      - name: Install Firebase CLI for Firestore Emulator tests
+        run: npm install -g firebase-tools@15
 
       - name: Run live Firestore Emulator security rules tests
         run: npm run test:rules

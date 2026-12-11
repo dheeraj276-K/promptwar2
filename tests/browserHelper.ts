@@ -6,27 +6,28 @@ import { chromium, type Browser } from 'playwright';
 import { createApiApp } from '../server/app.js';
 
 export function resolveChromiumExecutablePath(): string | undefined {
+  const envPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if (envPath && fs.existsSync(envPath)) {
+    return envPath;
+  }
+
+  try {
+    const defaultExec = chromium.executablePath();
+    if (defaultExec && fs.existsSync(defaultExec)) {
+      return undefined;
+    }
+  } catch {
+    // Fall back to container/system Chromium paths when Playwright default is absent
+  }
+
   const candidates = [
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-    (() => {
-      try {
-        return chromium.executablePath();
-      } catch {
-        return undefined;
-      }
-    })(),
     '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell',
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
     '/usr/bin/google-chrome',
   ];
 
-  for (const candidate of candidates) {
-    if (candidate && fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return undefined;
+  return candidates.find((candidate) => fs.existsSync(candidate));
 }
 
 export async function launchHeadlessBrowser(): Promise<Browser> {

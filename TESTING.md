@@ -55,6 +55,6 @@ Every push and pull request runs the complete pipeline on Ubuntu with Node.js 22
 2. `npm run lint` & `npm run lint:rules`
 3. `npm run format:check`
 4. `npm run test:coverage`
-5. `npm run test:rules` (live Firestore Emulator)
+5. `npm install -g firebase-tools@15` -> `npm run test:rules` (live Firestore Emulator)
 6. `npm run build`
 7. `npx playwright install --with-deps chromium` -> `npm run test:a11y` & `npm run test:e2e`
