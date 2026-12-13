@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
   getAuth,
@@ -13,12 +13,26 @@ import {
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
-import { executeGoogleSignInFlow, type GoogleSignInFlowResult } from './utils/authHelpers';
+import {
+  executeGoogleSignInFlow,
+  validateFirebaseAuthConfig,
+  type GoogleSignInFlowResult,
+} from './utils/authHelpers';
 
-const app = initializeApp(firebaseConfig);
+const configCheck = validateFirebaseAuthConfig(firebaseConfig);
+if (!configCheck.valid) {
+  console.warn('Incomplete Firebase Auth configuration:', configCheck.missingFields);
+}
+
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+auth.useDeviceLanguage();
 export const storage = getStorage(app);
+
+export function getFirebaseProjectId(): string {
+  return firebaseConfig.projectId;
+}
 
 export function isStorageConfigured(): boolean {
   return Boolean(firebaseConfig.storageBucket && firebaseConfig.storageBucket.trim());
@@ -40,8 +54,18 @@ export async function ensureAuthPersistence(): Promise<void> {
 
 void ensureAuthPersistence();
 
+let activeGoogleSignInPromise: Promise<GoogleSignInFlowResult> | null = null;
+
 export async function signInWithGoogle(): Promise<GoogleSignInFlowResult> {
-  return executeGoogleSignInFlow({
+  if (auth.currentUser) {
+    return { status: 'signed_in', user: auth.currentUser };
+  }
+  if (activeGoogleSignInPromise) {
+    return activeGoogleSignInPromise;
+  }
+
+  activeGoogleSignInPromise = executeGoogleSignInFlow({
+    ensurePersistence: ensureAuthPersistence,
     signInWithPopup: async () => {
       const result = await signInWithPopup(auth, googleProvider);
       return result.user;
@@ -49,7 +73,26 @@ export async function signInWithGoogle(): Promise<GoogleSignInFlowResult> {
     signInWithRedirect: async () => {
       await signInWithRedirect(auth, googleProvider);
     },
-  });
+    getHostname: () => (typeof window !== 'undefined' ? window.location.hostname : ''),
+    getProjectId: () => firebaseConfig.projectId,
+  })
+    .then((flowResult) => {
+      if (flowResult.status === 'error' && flowResult.code === 'auth/unauthorized-domain') {
+        console.warn('Firebase Auth Unauthorized Domain:', {
+          code: flowResult.code,
+          hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+          authDomain: firebaseConfig.authDomain,
+          projectId: firebaseConfig.projectId,
+        });
+      }
+      return flowResult;
+    })
+    .finally(() => {
+      activeGoogleSignInPromise = null;
+    });
+
+  return activeGoogleSignInPromise;
 }
 
 export async function resolveGoogleRedirectSignIn(): Promise<User | null> {

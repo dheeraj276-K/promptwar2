@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, resolveGoogleRedirectSignIn, signInWithGoogle, signOutUser } from '../firebase';
+import {
+  auth,
+  getFirebaseProjectId,
+  resolveGoogleRedirectSignIn,
+  signInWithGoogle,
+  signOutUser,
+} from '../firebase';
 import {
   AuditLog,
   ItemReport,
@@ -43,6 +49,7 @@ export function useWorkspaceAuth({
   onSignedOut,
 }: WorkspaceAuthOptions) {
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [userRole, setUserRole] = useState<'student' | 'admin'>('student');
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -120,10 +127,9 @@ export function useWorkspaceAuth({
 
     void resolveGoogleRedirectSignIn().catch((err) => {
       if (!isMounted) return;
-      const mapped = mapFirebaseAuthError(err);
+      const mapped = mapFirebaseAuthError(err, undefined, getFirebaseProjectId());
       if (!mapped.isUserCancellation) {
         setAuthError(mapped.message);
-        showToastRef.current(mapped.message);
       }
     });
 
@@ -132,6 +138,7 @@ export function useWorkspaceAuth({
       const isCurrent = () => isMounted && seq === authEventSeq;
       if (!isMounted) return;
 
+      setAuthReady(true);
       setUser(nextUser);
       if (nextUser) {
         setAuthError(null);
@@ -165,7 +172,7 @@ export function useWorkspaceAuth({
   }, []);
 
   const handleGoogleSignIn = useCallback(async () => {
-    if (signInInFlightRef.current) {
+    if (signInInFlightRef.current || auth.currentUser) {
       return;
     }
     signInInFlightRef.current = true;
@@ -176,16 +183,12 @@ export function useWorkspaceAuth({
       const result = await signInWithGoogle();
       if (result.status === 'error') {
         setAuthError(result.message);
-        if (!result.isUserCancellation) {
-          showToastRef.current(result.message);
-        }
       } else if (result.status === 'redirect_started') {
         showToastRef.current('Redirecting to Google Sign-In...');
       }
     } catch (err) {
-      const mapped = mapFirebaseAuthError(err);
+      const mapped = mapFirebaseAuthError(err, undefined, getFirebaseProjectId());
       setAuthError(mapped.message);
-      showToastRef.current(mapped.message);
     } finally {
       signInInFlightRef.current = false;
       setIsSigningIn(false);
@@ -199,14 +202,14 @@ export function useWorkspaceAuth({
       setDemoAdminActive(false);
       onSignedOutRef.current?.();
     } catch (err) {
-      const mapped = mapFirebaseAuthError(err);
+      const mapped = mapFirebaseAuthError(err, undefined, getFirebaseProjectId());
       setAuthError(mapped.message);
-      showToastRef.current(mapped.message);
     }
   }, []);
 
   return {
     user,
+    authReady,
     userRole,
     isSigningIn,
     authError,

@@ -22,10 +22,47 @@ export interface GoogleSignInDependencies {
   signInWithPopup: () => Promise<User>;
   signInWithRedirect: () => Promise<void>;
   getHostname?: () => string;
+  getProjectId?: () => string;
   canAttemptRedirect?: () => boolean;
 }
 
 const KNOWN_AUTH_CODE_PATTERN = /auth\/[a-z0-9-]+/i;
+
+export function validateFirebaseAuthConfig(config: {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+}): { valid: boolean; missingFields: string[] } {
+  const missingFields: string[] = [];
+  if (!config.apiKey?.trim()) missingFields.push('apiKey');
+  if (!config.authDomain?.trim()) missingFields.push('authDomain');
+  if (!config.projectId?.trim()) missingFields.push('projectId');
+  return {
+    valid: missingFields.length === 0,
+    missingFields,
+  };
+}
+
+export function buildUnauthorizedDomainHelp(hostname?: string, projectId?: string): string {
+  const resolvedHost =
+    hostname?.trim() ||
+    (typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '');
+  const projectLabel = projectId?.trim() ? ` (project "${projectId.trim()}")` : '';
+
+  if (!resolvedHost) {
+    return `Google Sign-In is blocked because this domain is not listed under Firebase Console > Authentication > Settings > Authorized domains${projectLabel}.`;
+  }
+
+  if (resolvedHost === 'localhost' || resolvedHost === '127.0.0.1') {
+    return `Google Sign-In is blocked on "${resolvedHost}" because it is not listed under Firebase Console > Authentication > Settings > Authorized domains${projectLabel}. Add "${resolvedHost}" there for local development.`;
+  }
+
+  if (resolvedHost.endsWith('.vercel.app') && resolvedHost !== 'promptwar-3.vercel.app') {
+    return `Google Sign-In is blocked on Vercel preview domain "${resolvedHost}". Add "${resolvedHost}" under Firebase Console > Authentication > Settings > Authorized domains${projectLabel} (wildcards are not supported), or sign in from "promptwar-3.vercel.app".`;
+  }
+
+  return `Google Sign-In is blocked because "${resolvedHost}" is not authorized in Firebase Authentication${projectLabel}. Add "${resolvedHost}" under Firebase Console > Authentication > Settings > Authorized domains.`;
+}
 
 export function extractFirebaseAuthErrorCode(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error) {
@@ -39,19 +76,18 @@ export function extractFirebaseAuthErrorCode(error: unknown): string {
   return match ? match[0].toLowerCase() : 'auth/unknown';
 }
 
-export function mapFirebaseAuthError(error: unknown, hostname?: string): MappedAuthError {
+export function mapFirebaseAuthError(
+  error: unknown,
+  hostname?: string,
+  projectId?: string
+): MappedAuthError {
   const code = extractFirebaseAuthErrorCode(error);
-  const resolvedHost =
-    hostname?.trim() ||
-    (typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '');
 
   switch (code) {
     case 'auth/unauthorized-domain':
       return {
         code,
-        message: resolvedHost
-          ? `Google Sign-In is blocked because "${resolvedHost}" is not authorized in Firebase Authentication. Add "${resolvedHost}" under Firebase Console > Authentication > Settings > Authorized domains.`
-          : 'Google Sign-In is blocked because this domain is not listed under Firebase Authentication Authorized domains.',
+        message: buildUnauthorizedDomainHelp(hostname, projectId),
         shouldFallbackToRedirect: false,
         isUserCancellation: false,
       };
@@ -94,6 +130,7 @@ export function mapFirebaseAuthError(error: unknown, hostname?: string): MappedA
         isUserCancellation: true,
       };
     case 'auth/network-request-failed':
+    case 'auth/timeout':
       return {
         code,
         message:
@@ -120,6 +157,23 @@ export function mapFirebaseAuthError(error: unknown, hostname?: string): MappedA
         code,
         message:
           'Google Sign-In is currently disabled in Firebase Authentication provider settings.',
+        shouldFallbackToRedirect: false,
+        isUserCancellation: false,
+      };
+    case 'auth/app-not-authorized':
+    case 'auth/invalid-api-key':
+      return {
+        code,
+        message:
+          'Firebase client configuration is not authorized for Google Sign-In. Verify API key and project settings.',
+        shouldFallbackToRedirect: false,
+        isUserCancellation: false,
+      };
+    case 'auth/web-storage-unsupported':
+      return {
+        code,
+        message:
+          'Browser storage or third-party cookies are disabled. Enable cookies/storage and try signing in again.',
         shouldFallbackToRedirect: false,
         isUserCancellation: false,
       };
@@ -163,6 +217,7 @@ export async function executeGoogleSignInFlow(
   deps: GoogleSignInDependencies
 ): Promise<GoogleSignInFlowResult> {
   const hostname = deps.getHostname ? deps.getHostname() : undefined;
+  const projectId = deps.getProjectId ? deps.getProjectId() : undefined;
 
   if (deps.ensurePersistence) {
     try {
@@ -176,7 +231,7 @@ export async function executeGoogleSignInFlow(
     const user = await deps.signInWithPopup();
     return { status: 'signed_in', user };
   } catch (popupErr) {
-    const mapped = mapFirebaseAuthError(popupErr, hostname);
+    const mapped = mapFirebaseAuthError(popupErr, hostname, projectId);
     const allowRedirect = deps.canAttemptRedirect ? deps.canAttemptRedirect() : isTopLevelWindow();
 
     if (mapped.shouldFallbackToRedirect && allowRedirect) {
@@ -184,7 +239,7 @@ export async function executeGoogleSignInFlow(
         await deps.signInWithRedirect();
         return { status: 'redirect_started' };
       } catch (redirectErr) {
-        const mappedRedirect = mapFirebaseAuthError(redirectErr, hostname);
+        const mappedRedirect = mapFirebaseAuthError(redirectErr, hostname, projectId);
         return {
           status: 'error',
           code: mappedRedirect.code,

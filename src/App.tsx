@@ -767,7 +767,8 @@ export default function App() {
                   type="button"
                   onClick={() => void handleGoogleSignIn()}
                   disabled={isSigningIn}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 text-white font-semibold rounded-lg hover:bg-slate-800"
+                  aria-busy={isSigningIn}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 text-white font-semibold rounded-lg hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
                   {isSigningIn ? 'Signing in...' : 'Sign In with Google'}
@@ -813,7 +814,8 @@ export default function App() {
                   type="button"
                   onClick={() => void handleGoogleSignIn()}
                   disabled={isSigningIn}
-                  className="px-3 py-1.5 bg-blue-700 text-white text-xs font-semibold rounded-lg hover:bg-blue-800 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  aria-busy={isSigningIn}
+                  className="px-3 py-1.5 bg-blue-700 text-white text-xs font-semibold rounded-lg hover:bg-blue-800 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {isSigningIn ? 'Signing in...' : 'Sign In'}
                 </button>
