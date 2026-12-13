@@ -13,7 +13,7 @@
     "lint:rules": "eslint firestore.rules",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-lost-and-found \"tsx --test firestore.rules.test.ts\"",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-lost-and-found \"tsx --test firestore.rules.test.ts storage.rules.test.ts\"",
     "test:security": "npm run test:rules",
     "test:a11y": "tsx --test tests/accessibility.test.ts",
     "test:e2e": "tsx --test tests/e2e.test.ts",

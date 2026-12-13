@@ -1,19 +1,36 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidUploadFile(userId, fileName) {
+      return isVerifiedUser()
+        && request.auth.uid == userId
+        && fileName.matches('^[a-zA-Z0-9._\\-]{1,100}$')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }
 
-    match /reports/{userId}/{fileName} {
-      allow get: if request.auth != null && request.auth.token.email_verified == true;
+    match /lost-found/{userId}/{fileName} {
+      allow get: if isVerifiedUser();
       allow list: if false;
-      allow write: if request.auth != null
-        && request.auth.uid == userId
-        && request.auth.token.email_verified == true
-        && fileName.matches('^[a-zA-Z0-9._\\-]{1,100}$')
-        && request.resource.size <= 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow create, update: if isValidUploadFile(userId, fileName);
+      allow delete: if isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    match /reports/{userId}/{fileName} {
+      allow get: if isVerifiedUser();
+      allow list: if false;
+      allow create, update: if isValidUploadFile(userId, fileName);
+      allow delete: if isVerifiedUser() && request.auth.uid == userId;
     }
   }
 }

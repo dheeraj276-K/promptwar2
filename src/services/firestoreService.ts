@@ -14,9 +14,22 @@ import {
   where,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import {
+  deleteObject,
+  getDownloadURL,
+  ref,
+  uploadBytesResumable,
+  type UploadTaskSnapshot,
+} from 'firebase/storage';
 import type { User } from 'firebase/auth';
-import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isStorageConfigured,
+  OperationType,
+  storage,
+} from '../firebase';
 import type {
   AiImageMetadata,
   AuditLog,
@@ -32,7 +45,18 @@ import type {
 } from '../types/domain';
 import { applyPublicLocationPrivacy } from '../utils/locationIntelligence';
 import { resolveAuthorizedUserRole } from '../utils/authHelpers';
-import { generateReportCode, sanitizeText, type ReportFormInput } from '../utils/validation';
+import {
+  buildReportStoragePath,
+  decodeBase64ToBytes,
+  mapFirebaseStorageError,
+  StorageUploadError,
+} from '../utils/storageHelpers';
+import {
+  generateReportCode,
+  sanitizeText,
+  validateImageFileMeta,
+  type ReportFormInput,
+} from '../utils/validation';
 import {
   buildAiMetadataPayload,
   buildMatchFirestorePayload,
@@ -126,37 +150,140 @@ export async function ensureUserProfile(user: User): Promise<'student' | 'admin'
   }
 }
 
+export interface UploadReportImageResult {
+  downloadUrl: string;
+  storagePath: string;
+}
+
+export interface UploadReportImageOptions {
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}
+
 export async function uploadReportImage(
   file: File,
   compressedBase64: string,
-  user: User
-): Promise<string> {
-  if (!user.emailVerified) {
-    throw new Error('Please verify your email address before uploading item photographs.');
-  }
-  const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64)}`;
-  const storageRef = ref(storage, `reports/${user.uid}/${safeName}`);
-  const binary = atob(compressedBase64);
-  if (binary.length === 0 || binary.length > 5 * 1024 * 1024) {
-    throw new Error('Compressed image must be between 1 byte and 5 MB.');
-  }
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  try {
-    await uploadBytes(storageRef, bytes, {
-      contentType: 'image/jpeg',
-      customMetadata: { uploaderUid: user.uid },
-    });
-    return await getDownloadURL(storageRef);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Firebase Storage upload failed.';
-    throw new Error(
-      `Unable to upload photograph to Firebase Storage (${message}). Ensure Firebase Storage is enabled and storage.rules are deployed.`,
-      { cause: err }
+  user: User,
+  options?: UploadReportImageOptions
+): Promise<UploadReportImageResult> {
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
+    throw new StorageUploadError(
+      'storage/unauthenticated',
+      'Sign in with your Google account before uploading item photographs.'
     );
   }
+  if (!user.emailVerified) {
+    throw new StorageUploadError(
+      'storage/unauthenticated',
+      'Please verify your email address before uploading item photographs.'
+    );
+  }
+  if (!isStorageConfigured() || !storage.app.options.storageBucket) {
+    throw new StorageUploadError(
+      'storage/bucket-not-found',
+      'Firebase Storage bucket is not configured for this project.'
+    );
+  }
+
+  const metaCheck = validateImageFileMeta(file);
+  if (!metaCheck.valid) {
+    throw new StorageUploadError(
+      'storage/invalid-argument',
+      metaCheck.error || 'Invalid image file.'
+    );
+  }
+
+  const bytes = decodeBase64ToBytes(compressedBase64);
+  const storagePath = buildReportStoragePath(user.uid, file.name);
+  const storageRef = ref(storage, storagePath);
+
+  try {
+    // Ensure a valid Firebase ID token is ready before uploading to Storage
+    await user.getIdToken();
+    if (options?.signal?.aborted) {
+      throw new StorageUploadError(
+        'storage/canceled',
+        'Image upload was cancelled before completion. Your draft details are preserved.'
+      );
+    }
+
+    options?.onProgress?.(0);
+
+    const downloadUrl = await new Promise<string>((resolve, reject) => {
+      const uploadTask = uploadBytesResumable(storageRef, bytes, {
+        contentType: 'image/jpeg',
+        customMetadata: {
+          uploaderUid: user.uid,
+          originalName: sanitizeText(file.name, 80),
+        },
+      });
+
+      const onAbort = () => {
+        uploadTask.cancel();
+      };
+      if (options?.signal) {
+        options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      const cleanupSignal = () => {
+        if (options?.signal) {
+          options.signal.removeEventListener('abort', onAbort);
+        }
+      };
+
+      uploadTask.on(
+        'state_changed',
+        (snapshot: UploadTaskSnapshot) => {
+          if (snapshot.totalBytes > 0) {
+            const pct = Math.min(
+              100,
+              Math.max(0, Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100))
+            );
+            options?.onProgress?.(pct);
+          }
+        },
+        (taskError) => {
+          cleanupSignal();
+          reject(taskError);
+        },
+        () => {
+          cleanupSignal();
+          options?.onProgress?.(100);
+          getDownloadURL(uploadTask.snapshot.ref).then(resolve, reject);
+        }
+      );
+    });
+
+    if (!downloadUrl || typeof downloadUrl !== 'string') {
+      throw new StorageUploadError(
+        'storage/unknown',
+        'Upload finished without a valid download URL.'
+      );
+    }
+
+    return { downloadUrl, storagePath };
+  } catch (err) {
+    if (err instanceof StorageUploadError) {
+      throw err;
+    }
+    const mapped = mapFirebaseStorageError(err);
+    console.warn('Firebase Storage Upload Warning:', {
+      code: mapped.code,
+      storagePath,
+      bucket: storage.app.options.storageBucket,
+      serverResponse: mapped.serverResponse,
+      message: err instanceof Error ? err.message : String(err),
+    });
+    throw new StorageUploadError(mapped.code, mapped.userMessage, {
+      cause: err,
+      serverResponse: mapped.serverResponse,
+    });
+  }
+}
+
+export async function deleteStorageObjectByPath(storagePath: string): Promise<void> {
+  if (!storagePath || !auth.currentUser) return;
+  await deleteObject(ref(storage, storagePath));
 }
 
 export async function createFirestoreReport(params: {

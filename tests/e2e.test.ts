@@ -20,7 +20,12 @@ test.after(async () => {
   if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-test('E2E 1: Form validation errors, invalid file rejection, and protected API 401 guard', async () => {
+const VALID_1X1_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+test('E2E 1: Form validation errors, valid/invalid image handling, form preservation, and protected API 401 guard', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -33,6 +38,13 @@ test('E2E 1: Form validation errors, invalid file rejection, and protected API 4
   await page.waitForSelector('#err-item-name');
   await page.waitForSelector('#err-hidden');
   assert.match((await page.locator('#err-item-name').textContent()) || '', /between 2 and 120/i);
+
+  // Fill form fields first so we can verify preservation across invalid uploads
+  await page.locator('input#report-item-name').fill('Matte Slate Camera Pouch');
+  await page
+    .locator('textarea#report-description')
+    .fill('Compact weatherproof camera pouch lost near Engineering Hall.');
+  await page.locator('textarea#report-hidden').fill('Spare SD card inside zippered mesh pocket');
 
   // Attempt uploading invalid non-image file -> verify MIME rejection alert
   const fileInput = page.locator('input[type="file"][aria-label="Upload item photograph"]');
@@ -47,6 +59,33 @@ test('E2E 1: Form validation errors, invalid file rejection, and protected API 4
     alertTexts.some((t) => /jpeg|png|webp|image/i.test(t)),
     `Expected unsupported image type alert, got: ${JSON.stringify(alertTexts)}`
   );
+
+  // Attempt uploading > 5 MB file -> verify size rejection & field preservation
+  await fileInput.setInputFiles({
+    name: 'oversized.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.alloc(5 * 1024 * 1024 + 64, 0xff),
+  });
+  await page.waitForSelector('text=/5 MB upload limit/i');
+  assert.equal(
+    await page.locator('input#report-item-name').inputValue(),
+    'Matte Slate Camera Pouch'
+  );
+
+  // Upload valid PNG -> verify preview renders & report can be submitted with image
+  await fileInput.setInputFiles({
+    name: 'camera-pouch.png',
+    mimeType: 'image/png',
+    buffer: VALID_1X1_PNG,
+  });
+  await page.waitForSelector('img[alt="Uploaded item preview"]');
+  const previewLoaded = await page
+    .locator('img[alt="Uploaded item preview"]')
+    .evaluate((el) => (el as HTMLImageElement).naturalWidth > 0);
+  assert.equal(previewLoaded, true);
+
+  await page.getByRole('button', { name: /Submit Lost Item Report/i }).click();
+  await page.waitForSelector('text=Lost Item Report Filed');
 
   // Verify unauthenticated API requests are rejected with 401 from browser context
   const apiResStatus = await page.evaluate(async () => {

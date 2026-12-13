@@ -20,6 +20,10 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
+export function isStorageConfigured(): boolean {
+  return Boolean(firebaseConfig.storageBucket && firebaseConfig.storageBucket.trim());
+}
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

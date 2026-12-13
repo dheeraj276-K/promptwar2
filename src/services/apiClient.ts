@@ -1,6 +1,6 @@
 import type { User } from 'firebase/auth';
 
-const SAFE_DATA_IMAGE_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
 const SAFE_RELATIVE_ASSET_RE = /^\/(?:src\/)?assets\/[a-zA-Z0-9._/-]+$/;
 
 export function sanitizeSafeImageSrc(src?: string | null): string | undefined {

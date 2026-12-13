@@ -112,13 +112,21 @@ export function validateReportInput(input: ReportFormInput): ValidationResult {
   };
 }
 
-export const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const ALLOWED_IMAGE_MIME_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+] as const;
 
 export function validateImageFileMeta(file: { type: string; size: number; name?: string }): {
   valid: boolean;
   error?: string;
 } {
-  if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
+  const normalizedType = (file.type || '').trim().toLowerCase();
+  if (
+    !ALLOWED_IMAGE_MIME_TYPES.includes(normalizedType as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])
+  ) {
     return { valid: false, error: 'Unsupported image format. Upload JPEG, PNG, or WebP.' };
   }
   if (file.size <= 0) {

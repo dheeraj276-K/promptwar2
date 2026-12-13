@@ -32,6 +32,7 @@ import {
   applyAdminVerificationDecision,
   createFirestoreReport,
   createNotificationInFirestore,
+  deleteStorageObjectByPath,
   markNotificationRead,
   saveMatchToFirestore,
   submitVerificationAndMarkMatch,
@@ -215,36 +216,52 @@ export default function App() {
     privateDetails: ReportPrivateDetails;
     file?: File | null;
     compressedBase64?: string;
+    onUploadProgress?: (percent: number) => void;
+    signal?: AbortSignal;
   }) => {
     let createdReport = params.report;
 
     if (user) {
-      let uploadedUrl: string | undefined;
+      let uploadedImage: { downloadUrl: string; storagePath: string } | undefined;
       if (params.file && params.compressedBase64) {
-        uploadedUrl = await uploadReportImage(params.file, params.compressedBase64, user);
+        uploadedImage = await uploadReportImage(params.file, params.compressedBase64, user, {
+          onProgress: params.onUploadProgress,
+          signal: params.signal,
+        });
       }
-      createdReport = await createFirestoreReport({
-        user,
-        input: {
-          type: params.report.type,
-          itemName: params.report.itemName,
-          category: params.report.category,
-          description: params.report.description,
-          dateTime: params.report.dateTime,
-          campusArea: params.report.campusArea,
-          approximateLat: params.report.approximateLat,
-          approximateLng: params.report.approximateLng,
-          primaryColor: params.report.primaryColor,
-          brandOrModel: params.report.brandOrModel,
-          contactPreference: params.privateDetails.contactPreference,
-          contactValue: params.privateDetails.contactValue,
-          hiddenCharacteristics: params.privateDetails.hiddenCharacteristics,
-          storageLocation: params.privateDetails.storageLocation,
-        },
-        imageUrl: uploadedUrl,
-        imageHash: params.report.imageHash,
-        aiMetadata: params.report.aiMetadata,
-      });
+      try {
+        createdReport = await createFirestoreReport({
+          user,
+          input: {
+            type: params.report.type,
+            itemName: params.report.itemName,
+            category: params.report.category,
+            description: params.report.description,
+            dateTime: params.report.dateTime,
+            campusArea: params.report.campusArea,
+            approximateLat: params.report.approximateLat,
+            approximateLng: params.report.approximateLng,
+            primaryColor: params.report.primaryColor,
+            brandOrModel: params.report.brandOrModel,
+            contactPreference: params.privateDetails.contactPreference,
+            contactValue: params.privateDetails.contactValue,
+            hiddenCharacteristics: params.privateDetails.hiddenCharacteristics,
+            storageLocation: params.privateDetails.storageLocation,
+          },
+          imageUrl: uploadedImage?.downloadUrl,
+          imageHash: params.report.imageHash,
+          aiMetadata: params.report.aiMetadata,
+        });
+      } catch (err) {
+        if (uploadedImage?.storagePath) {
+          try {
+            await deleteStorageObjectByPath(uploadedImage.storagePath);
+          } catch (cleanupErr) {
+            console.error('Failed to clean up orphaned Storage upload:', cleanupErr);
+          }
+        }
+        throw err;
+      }
     } else {
       setDemoPrivateMap((prev) => ({
         ...prev,

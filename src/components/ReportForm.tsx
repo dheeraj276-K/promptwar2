@@ -13,6 +13,7 @@ import {
 } from '../types/domain';
 import { authorizedApiRequest } from '../services/apiClient';
 import { compressImageFile } from '../utils/imageCompression';
+import { isRecoverableWithoutPhoto } from '../utils/storageHelpers';
 import {
   generateReportCode,
   isDuplicateReportSubmission,
@@ -30,6 +31,8 @@ interface ReportFormProps {
     privateDetails: ReportPrivateDetails;
     file?: File | null;
     compressedBase64?: string;
+    onUploadProgress?: (percent: number) => void;
+    signal?: AbortSignal;
   }) => Promise<void>;
   onCancel: () => void;
 }
@@ -68,20 +71,27 @@ export function ReportForm({
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [canSubmitWithoutPhoto, setCanSubmitWithoutPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
+  const submitAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       aiAbortRef.current?.abort();
+      submitAbortRef.current?.abort();
     };
   }, []);
 
   const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
     setImageError(null);
+    setSubmitError(null);
+    setCanSubmitWithoutPhoto(false);
     setAiStatusMessage(null);
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     const validation = validateImageFileMeta(file);
@@ -178,9 +188,9 @@ export function ReportForm({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitReportInternal = async (skipPhotoUpload = false) => {
     setSubmitError(null);
+    setCanSubmitWithoutPhoto(false);
 
     const validation = validateReportInput({
       type: mode,
@@ -213,8 +223,14 @@ export function ReportForm({
       return;
     }
 
+    if (submitting) return;
     setErrors({});
     setSubmitting(true);
+    const hasPhotoToUpload = !skipPhotoUpload && Boolean(selectedFile && compressedBase64 && user);
+    setUploadProgress(hasPhotoToUpload ? 0 : null);
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
 
     try {
       const nowMs = Date.now();
@@ -232,7 +248,7 @@ export function ReportForm({
         itemName: itemName.trim(),
         category,
         description: description.trim(),
-        imageUrl: previewUrl || undefined,
+        imageUrl: skipPhotoUpload ? undefined : previewUrl || undefined,
         imageHash: imageHash || undefined,
         aiMetadata: aiMetadata || undefined,
         dateTime,
@@ -260,16 +276,33 @@ export function ReportForm({
       await onSubmitReport({
         report,
         privateDetails,
-        file: selectedFile,
-        compressedBase64: compressedBase64 || undefined,
+        file: skipPhotoUpload ? null : selectedFile,
+        compressedBase64: skipPhotoUpload ? undefined : compressedBase64 || undefined,
+        onUploadProgress: (pct) => setUploadProgress(pct),
+        signal: controller.signal,
       });
 
+      if (skipPhotoUpload) {
+        setSelectedFile(null);
+        setPreviewUrl('');
+        setCompressedBase64('');
+      }
       setSubmittedCode(reportCode);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Failed to submit report.');
+      setCanSubmitWithoutPhoto(Boolean(selectedFile && isRecoverableWithoutPhoto(err)));
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
+      if (submitAbortRef.current === controller) {
+        submitAbortRef.current = null;
+      }
     }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitReportInternal(false);
   };
 
   if (submittedCode) {
@@ -311,6 +344,11 @@ export function ReportForm({
               setHiddenCharacteristics('');
               setPreviewUrl('');
               setSelectedFile(null);
+              setCompressedBase64('');
+              setImageHash('');
+              setImageError(null);
+              setSubmitError(null);
+              setUploadProgress(null);
               setAiMetadata(null);
             }}
             className="px-4 py-2 border border-slate-300 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors"
@@ -372,14 +410,18 @@ export function ReportForm({
                   />
                   <button
                     type="button"
+                    disabled={submitting}
                     onClick={() => {
                       setPreviewUrl('');
                       setSelectedFile(null);
                       setCompressedBase64('');
+                      setImageHash('');
+                      setImageError(null);
+                      setSubmitError(null);
                       setAiMetadata(null);
                     }}
                     aria-label="Remove uploaded image"
-                    className="absolute top-2 right-2 p-1.5 rounded-md bg-slate-900/80 text-white hover:bg-slate-900"
+                    className="absolute top-2 right-2 p-1.5 rounded-md bg-slate-900/80 text-white hover:bg-slate-900 disabled:opacity-50"
                   >
                     <X className="w-4 h-4" aria-hidden="true" />
                   </button>
@@ -394,7 +436,8 @@ export function ReportForm({
                   <input
                     type="file"
                     aria-label="Upload item photograph"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/jpeg,image/jpg,image/png,image/webp"
+                    disabled={submitting}
                     onChange={(e) => void handleImageChange(e)}
                     className="sr-only"
                   />
@@ -749,21 +792,64 @@ export function ReportForm({
           </div>
         </div>
 
+        {submitting && uploadProgress !== null && (
+          <div
+            className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-slate-700">
+              <span>
+                {uploadProgress < 100
+                  ? 'Uploading photograph to Firebase Storage...'
+                  : 'Photograph uploaded. Saving report...'}
+              </span>
+              <span className="font-mono tabular-nums text-slate-900">{uploadProgress}%</span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Photograph upload progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={uploadProgress}
+              className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"
+            >
+              <div
+                className="h-full bg-blue-700 transition-all duration-150"
+                style={{ width: `${uploadProgress}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {submitError && (
           <div
-            className="flex items-start gap-2.5 bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm"
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{submitError}</span>
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+              <span>{submitError}</span>
+            </div>
+            {canSubmitWithoutPhoto && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void submitReportInternal(true)}
+                className="shrink-0 px-3.5 py-2 bg-white border border-red-300 text-red-900 text-xs font-semibold rounded-lg hover:bg-red-100 transition-colors disabled:opacity-60"
+              >
+                Submit Report Without Photo
+              </button>
+            )}
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
+            disabled={submitting}
             onClick={onCancel}
-            className="px-4 py-2.5 border border-slate-300 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors"
+            className="px-4 py-2.5 border border-slate-300 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-60"
           >
             Cancel
           </button>
@@ -773,7 +859,9 @@ export function ReportForm({
             className="px-5 py-2.5 bg-blue-700 text-white text-sm font-semibold rounded-lg hover:bg-blue-800 transition-colors disabled:opacity-60"
           >
             {submitting
-              ? 'Submitting Report...'
+              ? uploadProgress !== null && uploadProgress < 100
+                ? `Uploading Photo (${uploadProgress}%)...`
+                : 'Submitting Report...'
               : mode === 'lost'
                 ? 'Submit Lost Item Report'
                 : 'Submit Found Item Report'}
